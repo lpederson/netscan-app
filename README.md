@@ -87,8 +87,8 @@ The VPN service itself can only be tested on a real device or emulator.
 
 The **Android build** workflow (GitHub Actions) builds a release APK to install on a phone. It builds in three cases:
 
-- **Staged releases:** every push to `main` that passes CI builds the APK and attaches it to a **draft** release, `v1.0.<run>`. Only people with push access can see drafts. Check it on your phone, then publish it under [Releases](../../releases) (Edit → Publish release). Publishing creates the tag, and the APK you tested stays as it is (no rebuild). Each new staged build replaces the previous draft.
-- **Version tags:** push a tag to build and publish a release straight away. A tag with a suffix, such as `v1.1.0-beta.1`, makes a pre-release.
+- **Main builds:** every push to `main` that passes CI publishes a public pre-release, `v1.0.<run>`, with the APK attached. Open it on your phone and tap the APK to install.
+- **Version tags:** push a tag to build and publish a release. A tag with a suffix, such as `v1.1.0-beta.1`, makes a pre-release.
 
   ```sh
   git tag v1.0.0 && git push origin v1.0.0

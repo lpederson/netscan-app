@@ -2,12 +2,9 @@ name: Android build
 
 # Three ways to build the APK:
 #
-# - Staged release: every push to main that passes CI builds the APK and
-#   attaches it to a draft GitHub Release, v1.0.<run>. Drafts are visible only
-#   to people with push access. Publish the draft on GitHub (Releases → Edit →
-#   Publish release) to make it public; that creates its tag. Each new staged
-#   build replaces the previous draft.
-# - Version tag: pushing a tag publishes a release straight away:
+# - Main builds: every push to main that passes CI publishes a public
+#   pre-release, v1.0.<run>, with the APK attached.
+# - Version tag: pushing a tag publishes a release:
 #     git tag v1.0.0 && git push origin v1.0.0
 #   A tag with a suffix (v1.1.0-beta.1) makes a pre-release.
 # - "Run workflow" on the Actions tab makes a test build: the APK is attached
@@ -27,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    # Stage only builds whose CI passed, and only for pushes (not pull
+    # Release main only when its CI passed, and only for pushes (not pull
     # requests from forks that happen to target main).
     if: >-
       github.event_name != 'workflow_run' ||
@@ -46,8 +43,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       # release: a version tag. stage: CI passed on main. test: run by hand.
-      # A tag created by publishing a staged draft already has its APK, so
-      # that build is skipped rather than replacing the APK that was tested.
+      # A tag whose release already has its APK (one a main build published)
+      # is skipped rather than replacing the APK that was tested.
       - name: Mode
         id: mode
         run: |
@@ -59,7 +56,7 @@ jobs:
           if [ "$mode" = release ] &&
              gh release view "$GITHUB_REF_NAME" --json assets \
                --jq '.assets[].name' 2>/dev/null | grep -q '\.apk$'; then
-            echo "::notice::$GITHUB_REF_NAME already has its APK (a published staged release). Nothing to build."
+            echo "::notice::$GITHUB_REF_NAME already has its APK. Nothing to build."
             mode=skip
           fi
           echo "MODE=$mode" >> "$GITHUB_ENV"
@@ -68,7 +65,7 @@ jobs:
       - uses: actions/checkout@v5
         if: steps.mode.outputs.mode != 'skip'
         with:
-          # For a staged build: exactly the commit CI tested.
+          # For a main build: exactly the commit CI tested.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v5
         if: steps.mode.outputs.mode != 'skip'
@@ -163,40 +160,33 @@ jobs:
             echo "Signed with the $SIGNING_KEY key. Published at $url"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # A draft release for the tested commit. Its tag is only created when
-      # the draft is published, so drafts leave no tags behind.
-      - name: Stage release
+      # A public pre-release for the tested commit, like the beta tags.
+      # Creating it also creates its tag; tags made with the workflow's own
+      # token don't start another build.
+      - name: Publish main build
         if: steps.mode.outputs.mode == 'stage'
         env:
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           tag="v$VERSION_NAME"
           apk="dist/netscan-$VERSION_NAME.apk"
-          notes="Staged from ${SHA:0:7}, which passed CI. Publish this draft to release it."
+          notes="Built from ${SHA:0:7} on main, which passed CI."
           notes="$notes"$'\n\n'"Install: open this page on an Android phone and tap **netscan-$VERSION_NAME.apk**."
           if [ "$SIGNING_KEY" = debug ]; then
             notes="$notes"$'\n\n'"Signed with the debug key: fine for testing, not for Google Play."
           fi
-          # Replace older drafts: only the newest build stays staged.
-          gh release list --limit 100 --json tagName,isDraft \
-            --jq '.[] | select(.isDraft) | .tagName' |
-          while read -r old; do
-            [ "$old" = "$tag" ] || gh release delete "$old" --yes
-          done
           if gh release view "$tag" >/dev/null 2>&1; then
             # Re-run of the same build: replace the APK.
             gh release upload "$tag" "$apk" --clobber
           else
-            gh release create "$tag" "$apk" --draft --target "$SHA" \
+            gh release create "$tag" "$apk" --prerelease --target "$SHA" \
               --title "NetScan $VERSION_NAME" --generate-notes --notes "$notes"
           fi
           url=$(gh release view "$tag" --json url --jq .url)
           {
-            echo "### Android release $VERSION_NAME staged (version code $VERSION_CODE)"
+            echo "### Android pre-release $VERSION_NAME (version code $VERSION_CODE)"
             echo ""
-            echo "Draft release for ${SHA:0:7}, signed with the $SIGNING_KEY key: $url"
-            echo ""
-            echo "Publish it on GitHub to make it public."
+            echo "Built from ${SHA:0:7}, signed with the $SIGNING_KEY key. Published at $url"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload test build
