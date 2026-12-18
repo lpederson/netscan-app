@@ -1,0 +1,24 @@
+/**
+ * The native module (android/app/src/main/java/com/netscan/NetScanModule.kt).
+ * Structured results come back as JSON text; src/native/netscan.ts parses them.
+ */
+import type { TurboModule } from 'react-native';
+import { TurboModuleRegistry } from 'react-native';
+
+export interface Spec extends TurboModule {
+  /** Asks for VPN permission if needed. True once it is granted. */
+  requestPermission(): Promise<boolean>;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  /** JSON: MonitorStatus. */
+  getStatus(): Promise<string>;
+  /** JSON: up to `limit` LookupEvents with an id above `afterId`. */
+  getEvents(afterId: number, limit: number): Promise<string>;
+  /** JSON: an AppInfo per uid. */
+  getApps(uids: Array<number>): Promise<string>;
+  clearEvents(): Promise<void>;
+}
+
+// Null where the module is missing (iOS, tests): the app shows that
+// monitoring is unavailable rather than crashing.
+export default TurboModuleRegistry.get<Spec>('NetScan');

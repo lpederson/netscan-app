@@ -1,0 +1,195 @@
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import AppRow from '../components/AppRow';
+import { Button, Card, Header, SectionTitle } from '../components/ui';
+import { timeAgo } from '../format';
+import { useNetScan } from '../state/NetScanContext';
+import { useColors } from '../theme';
+
+/** Apps shown on the dashboard; the rest are under All apps. */
+const TOP_APPS = 5;
+
+export default function DashboardScreen({
+  onOpenApps,
+  onOpenApp,
+  onOpenActivity,
+  onOpenSettings,
+}: {
+  onOpenApps: () => void;
+  onOpenApp: (uid: number) => void;
+  onOpenActivity: () => void;
+  onOpenSettings: () => void;
+}) {
+  const colors = useColors();
+  const { status, report, error, busy, start, stop } = useNetScan();
+  const running = !!status?.running;
+  const flagged = report.apps.filter(a => a.severity).slice(0, TOP_APPS);
+
+  const stats = [
+    { label: 'Apps seen', value: report.apps.length },
+    { label: 'Lookups', value: report.totalLookups },
+    { label: 'Suspicious apps', value: report.flaggedApps, alert: true },
+    { label: 'Flagged domains', value: report.flaggedDomains, alert: true },
+  ];
+
+  return (
+    <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Header
+          title="NetScan"
+          right={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Settings"
+              onPress={onOpenSettings}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.iconButton,
+                { backgroundColor: colors.card },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.icon}>⚙️</Text>
+            </Pressable>
+          }
+        />
+
+        <Card>
+          <View style={styles.statusRow}>
+            <View
+              style={[
+                styles.dot,
+                { backgroundColor: running ? colors.good : colors.muted },
+              ]}
+            />
+            <Text style={[styles.statusText, { color: colors.text }]}>
+              {status && !status.available
+                ? 'Monitoring needs Android'
+                : running
+                ? 'Monitoring'
+                : 'Not monitoring'}
+            </Text>
+          </View>
+          <Text style={[styles.statusDetail, { color: colors.muted }]}>
+            {running && status?.startedAt
+              ? `Started ${timeAgo(
+                  status.startedAt,
+                )}. Recording lookups by every app.`
+              : 'Start to record which servers your apps contact.'}
+          </Text>
+          {status?.privateDnsStrict && running ? (
+            <Text style={[styles.warning, { color: colors.severity.medium }]}>
+              Private DNS is set to a provider in Android settings, so most
+              lookups bypass NetScan. Set Settings › Network › Private DNS to
+              Off or Automatic while monitoring.
+            </Text>
+          ) : null}
+          {status?.lastError ? (
+            <Text style={[styles.warning, { color: colors.danger }]}>
+              {status.lastError}
+            </Text>
+          ) : null}
+          {error ? (
+            <Text style={[styles.warning, { color: colors.danger }]}>
+              {error}
+            </Text>
+          ) : null}
+          {status?.available !== false && (
+            <View style={styles.statusButton}>
+              <Button
+                label={running ? 'Stop monitoring' : 'Start monitoring'}
+                kind={running ? 'danger' : 'primary'}
+                disabled={busy || !status}
+                onPress={running ? stop : start}
+              />
+            </View>
+          )}
+        </Card>
+
+        <View style={styles.grid}>
+          {stats.map(stat => (
+            <Card key={stat.label} style={styles.stat}>
+              <Text style={[styles.statLabel, { color: colors.muted }]}>
+                {stat.label}
+              </Text>
+              <Text
+                style={[
+                  styles.statValue,
+                  {
+                    color:
+                      stat.alert && stat.value > 0
+                        ? colors.severity.high
+                        : colors.text,
+                  },
+                ]}
+              >
+                {stat.value.toLocaleString()}
+              </Text>
+            </Card>
+          ))}
+        </View>
+
+        <SectionTitle>Apps to review</SectionTitle>
+        {flagged.length === 0 ? (
+          <Card>
+            <Text style={{ color: colors.muted }}>
+              {report.totalLookups === 0
+                ? 'Nothing recorded yet. Start monitoring and use your phone as usual.'
+                : 'Nothing suspicious so far.'}
+            </Text>
+          </Card>
+        ) : (
+          flagged.map(app => (
+            <AppRow
+              key={app.uid}
+              app={app}
+              onPress={() => onOpenApp(app.uid)}
+            />
+          ))
+        )}
+
+        <Card onPress={onOpenApps} style={styles.link}>
+          <Text style={[styles.linkText, { color: colors.text }]}>
+            All apps ›
+          </Text>
+        </Card>
+        <Card onPress={onOpenActivity} style={styles.link}>
+          <Text style={[styles.linkText, { color: colors.text }]}>
+            Live activity ›
+          </Text>
+        </Card>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  content: { padding: 20 },
+  iconButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  icon: { fontSize: 20 },
+  pressed: { opacity: 0.6 },
+  statusRow: { flexDirection: 'row', alignItems: 'center' },
+  dot: { width: 10, height: 10, borderRadius: 5, marginRight: 8 },
+  statusText: { fontSize: 20, fontWeight: '600' },
+  statusDetail: { marginTop: 6, fontSize: 14 },
+  warning: { marginTop: 10, fontSize: 14, lineHeight: 19 },
+  statusButton: { marginTop: 16 },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+  },
+  stat: { width: '48.5%' },
+  statLabel: { fontSize: 14 },
+  statValue: { marginTop: 6, fontSize: 26, fontWeight: '600' },
+  link: { marginTop: 4 },
+  linkText: { fontSize: 17, fontWeight: '600' },
+});

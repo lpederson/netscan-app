@@ -1,0 +1,219 @@
+name: Android build
+
+# Three ways to build the APK:
+#
+# - Staged release: every push to main that passes CI builds the APK and
+#   attaches it to a draft GitHub Release, v1.0.<run>. Drafts are visible only
+#   to people with push access. Publish the draft on GitHub (Releases → Edit →
+#   Publish release) to make it public; that creates its tag. Each new staged
+#   build replaces the previous draft.
+# - Version tag: pushing a tag publishes a release straight away:
+#     git tag v1.0.0 && git push origin v1.0.0
+#   A tag with a suffix (v1.1.0-beta.1) makes a pre-release.
+# - "Run workflow" on the Actions tab makes a test build: the APK is attached
+#   to the run only, for 30 days.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: android-${{ github.event_name == 'workflow_run' && 'stage' || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Stage only builds whose CI passed, and only for pushes (not pull
+    # requests from forks that happen to target main).
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      # To publish releases. Nothing else in the repo can be changed.
+      contents: write
+    env:
+      # Each build gets a higher version code, as Google Play requires.
+      VERSION_CODE: ${{ github.run_number }}
+      GH_TOKEN: ${{ github.token }}
+      # The first step runs before checkout, where gh can't infer the repo.
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # release: a version tag. stage: CI passed on main. test: run by hand.
+      # A tag created by publishing a staged draft already has its APK, so
+      # that build is skipped rather than replacing the APK that was tested.
+      - name: Mode
+        id: mode
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            push) mode=release ;;
+            workflow_run) mode=stage ;;
+            *) mode=test ;;
+          esac
+          if [ "$mode" = release ] &&
+             gh release view "$GITHUB_REF_NAME" --json assets \
+               --jq '.assets[].name' 2>/dev/null | grep -q '\.apk$'; then
+            echo "::notice::$GITHUB_REF_NAME already has its APK (a published staged release). Nothing to build."
+            mode=skip
+          fi
+          echo "MODE=$mode" >> "$GITHUB_ENV"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5
+        if: steps.mode.outputs.mode != 'skip'
+        with:
+          # For a staged build: exactly the commit CI tested.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v5
+        if: steps.mode.outputs.mode != 'skip'
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        if: steps.mode.outputs.mode != 'skip'
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        if: steps.mode.outputs.mode != 'skip'
+      - run: npm ci
+        if: steps.mode.outputs.mode != 'skip'
+
+      # 1.2.0 from the tag v1.2.0; otherwise 1.0.<run>.
+      - name: Version
+        if: steps.mode.outputs.mode != 'skip'
+        id: version
+        run: |
+          if [ "$MODE" = release ]; then
+            name="${GITHUB_REF_NAME#v}"
+          else
+            name="1.0.$GITHUB_RUN_NUMBER"
+          fi
+          echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      # The release key comes from repository secrets and only ever exists
+      # on the runner. Without it the build is signed with the debug key.
+      - name: Release key
+        if: steps.mode.outputs.mode != 'skip'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signing with the debug key. Fine for testing; Google Play will not accept it."
+            echo "SIGNING_KEY=debug" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          echo "SIGNING_KEY=release" >> "$GITHUB_ENV"
+
+      # Phones only (ARM): skipping the x86 emulator builds halves the time.
+      - name: Build APK
+        if: steps.mode.outputs.mode != 'skip'
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: >-
+          ./gradlew assembleRelease
+          -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
+          --no-daemon
+
+      # The key file is removed even though the runner is thrown away.
+      - name: Remove release key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Name the APK
+        if: steps.mode.outputs.mode != 'skip'
+        run: |
+          mkdir dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/netscan-$VERSION_NAME.apk"
+
+      - name: Publish release
+        if: steps.mode.outputs.mode == 'release'
+        run: |
+          apk="dist/netscan-$VERSION_NAME.apk"
+          notes="Install: open this page on an Android phone and tap **netscan-$VERSION_NAME.apk**."
+          if [ "$SIGNING_KEY" = debug ]; then
+            notes="$notes"$'\n\n'"Signed with the debug key: fine for testing, not for Google Play."
+          fi
+          prerelease=false
+          case "$GITHUB_REF_NAME" in *-*) prerelease=true ;; esac
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # Re-run of the same tag: replace the APK.
+            gh release upload "$GITHUB_REF_NAME" "$apk" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$apk" \
+              --verify-tag --generate-notes --notes "$notes" \
+              --prerelease="$prerelease"
+          fi
+          url=$(gh release view "$GITHUB_REF_NAME" --json url --jq .url)
+          {
+            echo "### Android release $VERSION_NAME (version code $VERSION_CODE)"
+            echo ""
+            echo "Signed with the $SIGNING_KEY key. Published at $url"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # A draft release for the tested commit. Its tag is only created when
+      # the draft is published, so drafts leave no tags behind.
+      - name: Stage release
+        if: steps.mode.outputs.mode == 'stage'
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tag="v$VERSION_NAME"
+          apk="dist/netscan-$VERSION_NAME.apk"
+          notes="Staged from ${SHA:0:7}, which passed CI. Publish this draft to release it."
+          notes="$notes"$'\n\n'"Install: open this page on an Android phone and tap **netscan-$VERSION_NAME.apk**."
+          if [ "$SIGNING_KEY" = debug ]; then
+            notes="$notes"$'\n\n'"Signed with the debug key: fine for testing, not for Google Play."
+          fi
+          # Replace older drafts: only the newest build stays staged.
+          gh release list --limit 100 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft) | .tagName' |
+          while read -r old; do
+            [ "$old" = "$tag" ] || gh release delete "$old" --yes
+          done
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # Re-run of the same build: replace the APK.
+            gh release upload "$tag" "$apk" --clobber
+          else
+            gh release create "$tag" "$apk" --draft --target "$SHA" \
+              --title "NetScan $VERSION_NAME" --generate-notes --notes "$notes"
+          fi
+          url=$(gh release view "$tag" --json url --jq .url)
+          {
+            echo "### Android release $VERSION_NAME staged (version code $VERSION_CODE)"
+            echo ""
+            echo "Draft release for ${SHA:0:7}, signed with the $SIGNING_KEY key: $url"
+            echo ""
+            echo "Publish it on GitHub to make it public."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test build
+        if: steps.mode.outputs.mode == 'test'
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-${{ steps.version.outputs.name }}
+          path: dist/
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Test build summary
+        if: steps.mode.outputs.mode == 'test'
+        run: |
+          {
+            echo "### Android test build $VERSION_NAME (version code $VERSION_CODE)"
+            echo ""
+            echo "Signed with the $SIGNING_KEY key. Download \`android-$VERSION_NAME\` below and install the APK on a phone."
+            echo "Push a version tag (git tag v1.0.0) to publish a release instead."
+          } >> "$GITHUB_STEP_SUMMARY"

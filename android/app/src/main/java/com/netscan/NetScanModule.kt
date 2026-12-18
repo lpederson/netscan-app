@@ -1,0 +1,156 @@
+package com.netscan
+
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.Build
+import android.os.Process
+import com.facebook.react.bridge.BaseActivityEventListener
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReadableArray
+import com.netscan.vpn.DnsVpnService
+import com.netscan.vpn.EventLog
+import org.json.JSONArray
+import org.json.JSONObject
+
+class NetScanModule(private val context: ReactApplicationContext) : NativeNetScanSpec(context) {
+  private var permissionPromise: Promise? = null
+
+  private val activityListener =
+    object : BaseActivityEventListener() {
+      override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != VPN_REQUEST) return
+        permissionPromise?.resolve(resultCode == Activity.RESULT_OK)
+        permissionPromise = null
+      }
+    }
+
+  init {
+    context.addActivityEventListener(activityListener)
+    EventLog.init(context)
+  }
+
+  override fun getName() = NAME
+
+  override fun requestPermission(promise: Promise) {
+    val intent = VpnService.prepare(context)
+    if (intent == null) {
+      promise.resolve(true)
+      return
+    }
+    val activity = context.currentActivity
+    if (activity == null) {
+      promise.reject("no_activity", "NetScan is not in the foreground")
+      return
+    }
+    permissionPromise?.resolve(false)
+    permissionPromise = promise
+    activity.startActivityForResult(intent, VPN_REQUEST)
+  }
+
+  override fun start(promise: Promise) {
+    if (VpnService.prepare(context) != null) {
+      promise.reject("no_permission", "VPN permission has not been granted")
+      return
+    }
+    try {
+      DnsVpnService.start(context)
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.reject("start_failed", e.message, e)
+    }
+  }
+
+  override fun stop(promise: Promise) {
+    if (DnsVpnService.Status.running) DnsVpnService.stop(context)
+    promise.resolve(null)
+  }
+
+  override fun getStatus(promise: Promise) {
+    val status = DnsVpnService.Status
+    promise.resolve(
+      JSONObject()
+        .put("running", status.running)
+        .put("startedAt", if (status.running) status.startedAt else JSONObject.NULL)
+        .put("lastError", status.lastError ?: JSONObject.NULL)
+        .put("upstream", JSONArray(status.upstream))
+        .put("privateDnsStrict", status.privateDnsStrict)
+        .put("sdk", Build.VERSION.SDK_INT)
+        .toString(),
+    )
+  }
+
+  override fun getEvents(afterId: Double, limit: Double, promise: Promise) {
+    promise.resolve(EventLog.since(afterId.toLong(), limit.toInt()))
+  }
+
+  override fun clearEvents(promise: Promise) {
+    EventLog.clear()
+    promise.resolve(null)
+  }
+
+  override fun getApps(uids: ReadableArray, promise: Promise) {
+    val pm = context.packageManager
+    val out = JSONArray()
+    for (i in 0 until uids.size()) {
+      out.put(describeUid(pm, uids.getDouble(i).toInt()))
+    }
+    promise.resolve(out.toString())
+  }
+
+  private fun describeUid(pm: PackageManager, uid: Int): JSONObject {
+    val result = JSONObject().put("uid", uid)
+    val packages = if (uid >= 0) pm.getPackagesForUid(uid).orEmpty() else emptyArray()
+    if (packages.isEmpty()) {
+      return result
+        .put("label", systemUidLabel(uid))
+        .put("packages", JSONArray())
+        .put("system", uid in 0 until Process.FIRST_APPLICATION_UID)
+        .put("installer", JSONObject.NULL)
+    }
+    val main = packages.first()
+    val info: ApplicationInfo? =
+      try {
+        pm.getApplicationInfo(main, 0)
+      } catch (_: PackageManager.NameNotFoundException) {
+        null
+      }
+    // Apps sharing a uid (often system ones) are listed together.
+    val label =
+      if (packages.size > 1 && uid < Process.FIRST_APPLICATION_UID) systemUidLabel(uid)
+      else info?.let { pm.getApplicationLabel(it).toString() } ?: main
+    return result
+      .put("label", label)
+      .put("packages", JSONArray(packages.toList()))
+      .put("system", info != null && (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0)
+      .put("installer", installerOf(pm, main) ?: JSONObject.NULL)
+  }
+
+  private fun installerOf(pm: PackageManager, packageName: String): String? =
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        pm.getInstallSourceInfo(packageName).installingPackageName
+      } else {
+        @Suppress("DEPRECATION") pm.getInstallerPackageName(packageName)
+      }
+    } catch (_: Exception) {
+      null
+    }
+
+  private fun systemUidLabel(uid: Int): String =
+    when (uid) {
+      DnsVpnService.UID_UNKNOWN -> "Unknown app"
+      0 -> "Android system (root)"
+      Process.SYSTEM_UID -> "Android system"
+      1051 -> "Android DNS resolver"
+      else -> "System uid $uid"
+    }
+
+  companion object {
+    const val NAME = "NetScan"
+    private const val VPN_REQUEST = 0x4e53
+  }
+}

@@ -1,0 +1,121 @@
+import { Text } from 'react-native';
+import ReactTestRenderer from 'react-test-renderer';
+
+import App from '../../App';
+import type { AppInfo, LookupEvent } from '../../src/native/netscan';
+
+export type Renderer = ReactTestRenderer.ReactTestRenderer;
+
+/** The fake native module from jest.setup.js. */
+export const native = require('../../src/native/NativeNetScan').default as {
+  __state: {
+    running: boolean;
+    permission: boolean;
+    events: LookupEvent[];
+    apps: Record<number, AppInfo>;
+    privateDnsStrict: boolean;
+    lastError: string | null;
+  };
+  __reset: () => void;
+  [method: string]: any;
+};
+
+export async function renderApp(): Promise<Renderer> {
+  let renderer!: Renderer;
+  await ReactTestRenderer.act(async () => {
+    renderer = ReactTestRenderer.create(<App />);
+  });
+  return renderer;
+}
+
+function textOf(children: unknown): string {
+  if (Array.isArray(children)) {
+    return children.map(textOf).join('');
+  }
+  return typeof children === 'string' || typeof children === 'number'
+    ? String(children)
+    : '';
+}
+
+/** All text on screen, one entry per Text element. */
+export function texts(renderer: Renderer): string[] {
+  return renderer.root
+    .findAllByType(Text)
+    .map(node => textOf(node.props.children));
+}
+
+export function hasText(renderer: Renderer, text: string | RegExp): boolean {
+  return texts(renderer).some(t =>
+    typeof text === 'string' ? t === text : text.test(t),
+  );
+}
+
+/** Presses the innermost pressable containing `text`. */
+export async function pressText(renderer: Renderer, text: string) {
+  const targets = renderer.root.findAll(
+    node =>
+      typeof node.props.onPress === 'function' &&
+      node.findAllByType(Text).some(t => textOf(t.props.children) === text),
+  );
+  if (targets.length === 0) {
+    throw new Error(`Nothing to press with text ${text}`);
+  }
+  const target = targets[targets.length - 1];
+  await ReactTestRenderer.act(async () => target.props.onPress());
+}
+
+export async function pressLabel(renderer: Renderer, label: string) {
+  const targets = renderer.root.findAll(
+    node =>
+      typeof node.props.onPress === 'function' &&
+      node.props.accessibilityLabel === label,
+  );
+  if (targets.length === 0) {
+    throw new Error(`Nothing to press labelled ${label}`);
+  }
+  await ReactTestRenderer.act(async () =>
+    targets[targets.length - 1].props.onPress(),
+  );
+}
+
+/** Lets the monitor poll (it reads the fake module every POLL_MS). */
+export async function poll() {
+  await ReactTestRenderer.act(async () => {
+    jest.advanceTimersByTime(2000);
+  });
+  await ReactTestRenderer.act(async () => {});
+}
+
+let id = 1;
+export function lookup(
+  uid: number,
+  domain: string,
+  more: Partial<LookupEvent> = {},
+): LookupEvent {
+  return {
+    id: id++,
+    time: Date.now(),
+    uid,
+    domain,
+    type: 'A',
+    rcode: 0,
+    addresses: ['93.184.216.34'],
+    cnames: [],
+    ...more,
+  };
+}
+
+export function appInfo(
+  uid: number,
+  label: string,
+  more: Partial<AppInfo> = {},
+) {
+  return {
+    uid,
+    label,
+    packages: [`com.example.${label.toLowerCase().replace(/\W/g, '')}`],
+    system: false,
+    installer: 'com.android.vending',
+    ...more,
+  };
+}
