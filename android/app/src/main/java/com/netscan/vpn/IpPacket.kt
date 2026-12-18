@@ -40,6 +40,20 @@ class IpPacket private constructor(
 
   fun has(flag: Int) = (tcpFlags and flag) != 0
 
+  // ICMP (v4 or v6)
+  val icmpType: Int get() = buffer[transportStart].toInt() and 0xFF
+  val icmpCode: Int get() = buffer[transportStart + 1].toInt() and 0xFF
+  val echoId: Int get() = u16(buffer, transportStart + 4)
+  val echoSeq: Int get() = u16(buffer, transportStart + 6)
+  /** The ICMP message: header and data. */
+  val icmpLength: Int get() = length - transportStart
+
+  /** An echo request ("ping"). */
+  val isEchoRequest: Boolean
+    get() =
+      (protocol == PROTO_ICMP && icmpType == 8 && icmpCode == 0) ||
+        (protocol == PROTO_ICMPV6 && icmpType == 128 && icmpCode == 0)
+
   /** The maximum segment size the sender offered in its SYN, or null. */
   fun mssOption(): Int? {
     var i = transportStart + 20
@@ -63,6 +77,8 @@ class IpPacket private constructor(
   companion object {
     const val PROTO_TCP = 6
     const val PROTO_UDP = 17
+    const val PROTO_ICMP = 1
+    const val PROTO_ICMPV6 = 58
 
     const val FIN = 0x01
     const val SYN = 0x02
@@ -114,6 +130,7 @@ class IpPacket private constructor(
           if (header < 20 || total < start + header) return null
         }
         PROTO_UDP -> if (total < start + 8 || u16(buffer, start + 4) < 8) return null
+        PROTO_ICMP, PROTO_ICMPV6 -> if (total < start + 8) return null
         else -> return null
       }
       return IpPacket(buffer, total, version, protocol, src, dst, start)
@@ -183,6 +200,27 @@ class IpPacket private constructor(
       return out
     }
 
+    /**
+     * An ICMP (IPv4) or ICMPv6 message from [src] to [dst]: [message] is the
+     * ICMP header and data; its checksum is filled in here.
+     */
+    fun buildIcmp(src: ByteArray, dst: ByteArray, message: ByteArray, offset: Int, count: Int): ByteArray {
+      val v4 = src.size == 4
+      val ipHeader = if (v4) 20 else 40
+      val protocol = if (v4) PROTO_ICMP else PROTO_ICMPV6
+      val out = ByteArray(ipHeader + count)
+      writeIpHeader(out, src, dst, protocol, count)
+      System.arraycopy(message, offset, out, ipHeader, count)
+      out[ipHeader + 2] = 0
+      out[ipHeader + 3] = 0
+      // ICMPv6 sums a pseudo-header too; ICMP for IPv4 only the message.
+      val sum =
+        if (v4) UdpPacket.ipChecksum(out, ipHeader, count)
+        else transportChecksum(out, src, dst, protocol, ipHeader, count)
+      put16(out, ipHeader + 2, sum)
+      return out
+    }
+
     private fun writeIpHeader(out: ByteArray, src: ByteArray, dst: ByteArray, protocol: Int, payload: Int) {
       if (src.size == 4) {
         out[0] = 0x45
@@ -240,7 +278,7 @@ class IpPacket private constructor(
     fun i32(data: ByteArray, offset: Int): Int =
       (u16(data, offset) shl 16) or u16(data, offset + 2)
 
-    private fun put16(data: ByteArray, offset: Int, value: Int) {
+    internal fun put16(data: ByteArray, offset: Int, value: Int) {
       data[offset] = (value ushr 8).toByte()
       data[offset + 1] = value.toByte()
     }

@@ -32,6 +32,7 @@ class ForwarderTest {
     object : Forwarder.Host {
       override fun protect(socket: Socket) = true
       override fun protect(socket: DatagramSocket) = true
+      override fun protect(fd: java.io.FileDescriptor) = true
       override fun ownerUid(protocol: Int, src: InetSocketAddress, dst: InetSocketAddress) = 10123
       override fun packagesOf(uid: Int) = listOf("com.example.app")
       override fun write(packet: ByteArray) {

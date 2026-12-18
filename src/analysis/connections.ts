@@ -19,7 +19,7 @@ export type AddressReport = {
   /** On the phone or local network, not the internet. */
   local: boolean;
   ports: number[];
-  protocols: ('tcp' | 'udp')[];
+  protocols: ('tcp' | 'udp' | 'icmp')[];
   uids: number[];
   connections: number;
   open: number;
@@ -125,10 +125,17 @@ export function buildAddressReports(
       }
     }
     // One that never got through (failed, blocked) had no chance to send a name.
-    if (!c.sni && !c.lookup && !c.error && !c.blocked) {
+    // Pinging an address by number is ordinary.
+    if (
+      c.protocol !== 'icmp' &&
+      !c.sni &&
+      !c.lookup &&
+      !c.error &&
+      !c.blocked
+    ) {
       r.direct = true;
     }
-    if (!r.ports.includes(c.port)) {
+    if (c.protocol !== 'icmp' && !r.ports.includes(c.port)) {
       r.ports.push(c.port);
     }
     if (!r.protocols.includes(c.protocol)) {
@@ -150,6 +157,32 @@ export function buildAddressReports(
     r.severity = maxSeverity(r.findings.map(f => f.severity));
   }
   return out;
+}
+
+/** "TCP/UDP 443", "Ping", "Ping · TCP 443, 80 +3": how an address was reached. */
+export function serviceText(
+  protocols: AddressReport['protocols'],
+  ports: number[],
+  maxPorts = 2,
+): string {
+  const parts = [];
+  const transport = protocols.filter(p => p !== 'icmp');
+  if (transport.length > 0) {
+    const shown = ports.slice(0, maxPorts).join(', ');
+    const more = ports.length > maxPorts ? ` +${ports.length - maxPorts}` : '';
+    parts.push(`${transport.join('/').toUpperCase()} ${shown}${more}`);
+  }
+  if (protocols.includes('icmp')) {
+    parts.push('Ping');
+  }
+  return parts.join(' · ');
+}
+
+/** "TCP 443", "UDP 53" or "Ping". */
+export function connectionService(c: Connection): string {
+  return c.protocol === 'icmp'
+    ? 'Ping'
+    : `${c.protocol.toUpperCase()} ${c.port}`;
 }
 
 function judgeAddress(

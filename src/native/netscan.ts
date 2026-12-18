@@ -31,7 +31,8 @@ export type Connection = {
   /** When it closed; null while open. */
   end: number | null;
   uid: number;
-  protocol: 'tcp' | 'udp';
+  /** "icmp": a run of pings (Android can't say which app sent them). */
+  protocol: 'tcp' | 'udp' | 'icmp';
   ip: string;
   port: number;
   bytesOut: number;

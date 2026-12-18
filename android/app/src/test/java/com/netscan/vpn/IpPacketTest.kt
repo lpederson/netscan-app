@@ -50,13 +50,39 @@ class IpPacketTest {
   }
 
   @Test
+  fun buildsPingRepliesWithTheAppsEchoId() {
+    for ((app, server) in listOf(app4 to server4, app6 to server6)) {
+      val v4 = app.size == 4
+      // The app's echo request: id 0x1234, seq 7, "hello".
+      val request = byteArrayOf(if (v4) 8 else -128, 0, 0, 0, 0x12, 0x34, 0, 7) + "hello".toByteArray()
+      val sent = IpPacket.buildIcmp(app, server, request, 0, request.size)
+      val packet = IpPacket.parse(sent, sent.size)!!
+      assertTrue(packet.isEchoRequest)
+      assertEquals(0x1234, packet.echoId)
+      assertEquals(7, packet.echoSeq)
+      // The kernel's reply carries its own id (0x0042).
+      val kernel = byteArrayOf(if (v4) 0 else -127, 0, 0, 0, 0, 0x42, 0, 7) + "hello".toByteArray()
+      val back = PingRelay.replyPacket(packet, kernel, kernel.size)
+      val reply = IpPacket.parse(back, back.size)!!
+      assertEquals(if (v4) 0 else 129, reply.icmpType)
+      assertEquals(0x1234, reply.echoId)
+      assertEquals(IpPacket.addressText(server), IpPacket.addressText(reply.src))
+      val start = if (v4) 20 else 40
+      val sum =
+        if (v4) UdpPacket.ipChecksum(back, start, back.size - start)
+        else IpPacket.transportChecksum(back, server, app, IpPacket.PROTO_ICMPV6, start, back.size - start)
+      assertEquals(0, sum)
+    }
+  }
+
+  @Test
   fun skipsWhatItCannotCarry() {
     val tcp = IpPacket.buildTcp(app4, server4, 1, 2, 0, 0, IpPacket.SYN, 0)
     assertNull(IpPacket.parse(tcp, 30)) // cut short
     val fragment = tcp.copyOf().also { it[6] = 0x20 } // more fragments
     assertNull(IpPacket.parse(fragment, fragment.size))
-    val icmp = tcp.copyOf().also { it[9] = 1 }
-    assertNull(IpPacket.parse(icmp, icmp.size))
+    val gre = tcp.copyOf().also { it[9] = 47 }
+    assertNull(IpPacket.parse(gre, gre.size))
     assertNull(IpPacket.parse(ByteArray(40) { 0x50 }, 40))
     assertNull(IpPacket.buildTcp(app4, server4, 1, 2, 0, 0, IpPacket.SYN, 0).let { IpPacket.parse(it, it.size)!!.mssOption() })
   }

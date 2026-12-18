@@ -34,7 +34,7 @@ const OPTIONS: { value: ThemePreference; label: string }[] = [
 
 const LIMITS = [
   'NetScan sees who apps talk to and how much they send, never what they say: encrypted traffic stays encrypted.',
-  'Capturing all connections, NetScan sees every TCP and UDP connection, with the server name apps send at the start. Ping (ICMP) does not get through while it runs.',
+  'Capturing all connections, NetScan sees every TCP and UDP connection, with the server name apps send at the start, and pings (though not which app sent them).',
   'Names for QUIC (HTTP/3) connections come from the lookup that gave the address, not from the connection itself.',
   'In “lookups only” mode, apps that use their own encrypted DNS (some browsers) or connect straight to an IP address are not seen.',
   'With Private DNS set to a provider hostname in Android settings, lookups bypass NetScan (connections are still seen when capturing all).',

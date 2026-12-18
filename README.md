@@ -74,7 +74,7 @@ The settings live in JavaScript (`src/blocking/`, `src/state/BlockingContext.tsx
 ### What it can't see
 
 - It sees which servers apps contact and how much they send, never what they send: encrypted traffic stays encrypted.
-- **Ping (ICMP) doesn't work** while capturing all connections; NetScan forwards only TCP and UDP.
+- **Pings** are carried (through Android's unprivileged ping sockets) and recorded, but Android can't say which app sent them, so they show as "Unknown app". Other ICMP isn't carried.
 - QUIC (HTTP/3) encrypts its server name, so QUIC connections are named from lookups and reverse DNS only.
 - A new block on a domain applies when an app next looks the name up, usually within a minute. Address and server-name blocks apply to the next connection.
 - In "lookups only" mode it misses apps that use their own encrypted DNS (some browsers, with "secure DNS") or connect straight to IP addresses.
@@ -97,6 +97,7 @@ android/app/src/main/java/com/netscan/
   NetScanModule.kt              the React Native module: start/stop, logs, app info
   vpn/DnsVpnService.kt          the VPN: lookups, and hands other packets to the forwarder
   vpn/Forwarder.kt              user-space TCP/UDP forwarding (capture mode)
+  vpn/PingRelay.kt              pings (ICMP echo) in capture mode
   vpn/IpPacket.kt               IPv4/IPv6, TCP/UDP parsing and building
   vpn/ServerName.kt             TLS SNI and HTTP Host
   vpn/Packets.kt, DnsMessage.kt DNS packets
@@ -158,4 +159,3 @@ keytool -genkeypair -v -storetype PKCS12 -keystore netscan-release.keystore \
 ## Ideas for later
 
 - A notification when an app gets its first high-severity flag.
-- Forwarding ping (ICMP) in capture mode.

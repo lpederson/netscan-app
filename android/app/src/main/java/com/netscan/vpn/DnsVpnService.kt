@@ -287,6 +287,9 @@ class DnsVpnService : VpnService() {
     object : Forwarder.Host {
       override fun protect(socket: java.net.Socket) = this@DnsVpnService.protect(socket)
       override fun protect(socket: DatagramSocket) = this@DnsVpnService.protect(socket)
+      override fun protect(fd: java.io.FileDescriptor): Boolean =
+        // protect() takes an fd number: a duplicate marks the same socket.
+        ParcelFileDescriptor.dup(fd).use { this@DnsVpnService.protect(it.fd) }
       override fun ownerUid(protocol: Int, src: InetSocketAddress, dst: InetSocketAddress): Int =
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) UID_UNKNOWN
         else try {

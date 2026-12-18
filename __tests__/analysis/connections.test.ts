@@ -137,3 +137,24 @@ it('does not call a failed attempt a direct connection', () => {
   ]);
   expect(report.apps[0].addresses[0].findings).toEqual([]);
 });
+
+it('records pings without calling them direct connections', () => {
+  const report = buildReport([], apps, new Set(), [
+    connection(-1, '8.8.8.8', { protocol: 'icmp', port: 0, bytesOut: 56 }),
+    connection(-1, '8.8.8.8', { port: 443, lookup: 'dns.google' }),
+  ]);
+  const address = report.addresses[0];
+  expect(address.ports).toEqual([443]);
+  expect(address.findings).toEqual([]);
+  const {
+    connectionService,
+    serviceText,
+  } = require('../../src/analysis/connections');
+  expect(serviceText(address.protocols, address.ports)).toBe('TCP 443 · Ping');
+  expect(serviceText(['icmp'], [])).toBe('Ping');
+  expect(serviceText(['tcp', 'udp'], [443, 80, 8080, 5228])).toBe(
+    'TCP/UDP 443, 80 +2',
+  );
+  expect(connectionService({ protocol: 'icmp', port: 0 })).toBe('Ping');
+  expect(connectionService({ protocol: 'udp', port: 53 })).toBe('UDP 53');
+});

@@ -1,7 +1,12 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { AddressReport, NameSource } from '../analysis/connections';
+import {
+  connectionService,
+  serviceText,
+  type AddressReport,
+  type NameSource,
+} from '../analysis/connections';
 import { registrableDomain } from '../analysis/domains';
 import FindingText from '../components/FindingText';
 import {
@@ -183,8 +188,7 @@ export default function AddressScreen({
             ))
           )}
           <Text style={[styles.line, { color: colors.muted }]}>
-            {address.protocols.join('/').toUpperCase()} port
-            {address.ports.length > 1 ? 's' : ''} {address.ports.join(', ')}
+            {serviceText(address.protocols, address.ports, 20)}
           </Text>
           <Text style={[styles.line, { color: colors.muted }]}>
             {plural(address.connections, 'connection')}
@@ -259,7 +263,7 @@ export default function AddressScreen({
             >
               <View style={styles.row}>
                 <Text style={[styles.connectionTitle, { color: colors.text }]}>
-                  {clockTime(c.time)} · {c.protocol.toUpperCase()} {c.port}
+                  {clockTime(c.time)} · {connectionService(c)}
                   {app ? '' : ` · ${label(c.uid)}`}
                 </Text>
                 {c.blocked ? (

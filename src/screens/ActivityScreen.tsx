@@ -3,7 +3,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { normalize } from '../analysis/domains';
-import type { AddressReport } from '../analysis/connections';
+import { connectionService, type AddressReport } from '../analysis/connections';
 import type { DomainReport } from '../analysis/report';
 import { Header, Segmented, Tag } from '../components/ui';
 import { clockTime, formatTraffic } from '../format';
@@ -55,7 +55,7 @@ function connectionMeta(c: Connection, label: string): string {
   return [
     clockTime(c.time),
     label,
-    `${named ? `${c.ip} ` : ''}${c.protocol.toUpperCase()} ${c.port}`,
+    `${named ? `${c.ip} ` : ''}${connectionService(c)}`,
     c.blocked ?? formatTraffic(c.bytesOut, c.bytesIn),
     c.error,
   ]

@@ -29,6 +29,7 @@ class Forwarder(private val host: Host) {
     /** Keeps [socket] out of the VPN. */
     fun protect(socket: java.net.Socket): Boolean
     fun protect(socket: java.net.DatagramSocket): Boolean
+    fun protect(fd: java.io.FileDescriptor): Boolean
     fun ownerUid(protocol: Int, src: InetSocketAddress, dst: InetSocketAddress): Int
     fun packagesOf(uid: Int): List<String>
     /** Writes a packet to the VPN interface (to the app). */
@@ -43,6 +44,7 @@ class Forwarder(private val host: Host) {
   private val tcp = HashMap<String, TcpSession>()
   private val udp = HashMap<String, UdpSession>()
   private val readBuffer = ByteBuffer.allocate(65_535)
+  private val pings = PingRelay(host)
   @Volatile private var running = true
   private val thread = Thread({ loop() }, "NetScanForwarder").apply { start() }
 
@@ -81,6 +83,7 @@ class Forwarder(private val host: Host) {
       val now = System.currentTimeMillis()
       tcp.values.toList().forEach { it.reset("NetScan stopped", now) }
       udp.values.toList().forEach { it.close(now) }
+      pings.stop()
       try {
         selector.close()
       } catch (_: IOException) {}
@@ -111,10 +114,15 @@ class Forwarder(private val host: Host) {
   private fun tick(now: Long) {
     tcp.values.toList().forEach { it.tick(now) }
     udp.values.toList().forEach { if (now - it.lastActive > it.idleLimit) it.close(now) }
+    pings.tick(now)
   }
 
   private fun fromApp(bytes: ByteArray) {
     val packet = IpPacket.parse(bytes, bytes.size) ?: return
+    if (packet.protocol == IpPacket.PROTO_ICMP || packet.protocol == IpPacket.PROTO_ICMPV6) {
+      pings.fromApp(packet)
+      return
+    }
     val key = "${packet.protocol}|${IpPacket.addressText(packet.src)}|${packet.srcPort}|" +
       "${IpPacket.addressText(packet.dst)}|${packet.dstPort}"
     when (packet.protocol) {
