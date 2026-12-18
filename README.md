@@ -161,5 +161,3 @@ Builds are signed with the debug key until a release key is set up. To set one u
 keytool -genkeypair -v -storetype PKCS12 -keystore netscan-release.keystore \
   -alias netscan -keyalg RSA -keysize 2048 -validity 10000
 ```
-
-## Ideas for later
