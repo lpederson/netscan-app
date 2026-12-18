@@ -23,7 +23,17 @@ jest.mock('./src/native/NativeNetScan', () => {
     listDownloads: {},
     // Connections; each needs a seq (the fake returns those above afterSeq).
     connections: [],
-    options: { mode: 'all', reverseDns: true, autoStart: true, alerts: true },
+    options: {
+      mode: 'all',
+      reverseDns: true,
+      autoStart: true,
+      alerts: true,
+      notificationStats: true,
+    },
+    notificationsAllowed: true,
+    // As the native blocker has it (the notification can pause blocking).
+    blockPausedUntil: 0,
+    blockPausedBy: null,
     watchList: null,
   });
   const state = initial();
@@ -50,6 +60,10 @@ jest.mock('./src/native/NativeNetScan', () => {
         reverseDns: state.options.reverseDns,
         autoStart: state.options.autoStart,
         alerts: state.options.alerts,
+        notificationStats: state.options.notificationStats,
+        notificationsAllowed: state.notificationsAllowed,
+        blockPausedUntil: state.blockPausedUntil,
+        blockPausedBy: state.blockPausedBy,
         openConnections: state.connections.filter(c => c.end === null).length,
       }),
     ),
@@ -83,7 +97,10 @@ jest.mock('./src/native/NativeNetScan', () => {
     }),
     setBlockConfig: jest.fn(async json => {
       state.blockConfig = JSON.parse(json);
+      state.blockPausedUntil = state.blockConfig.pausedUntil;
+      state.blockPausedBy = null;
     }),
+    openNotificationSettings: jest.fn(async () => {}),
     // state.listDownloads: id → {count} or {error}; default 1000 domains.
     downloadBlocklists: jest.fn(async json =>
       JSON.stringify(

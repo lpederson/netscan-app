@@ -44,29 +44,29 @@ test('shows the welcome screen on first launch only', async () => {
   expect(hasText(first, 'See who your apps talk to')).toBe(true);
   await pressText(first, 'Get started');
   expect(hasText(first, 'NetScan')).toBe(true);
-  expect(hasText(first, 'Not monitoring')).toBe(true);
+  expect(hasText(first, 'Service off')).toBe(true);
   await unmount(first);
 
   const second = await renderApp();
   expect(hasText(second, 'See who your apps talk to')).toBe(false);
-  expect(hasText(second, 'Not monitoring')).toBe(true);
+  expect(hasText(second, 'Service off')).toBe(true);
   await unmount(second);
 });
 
-test('starts and stops monitoring', async () => {
+test('starts and stops the service', async () => {
   await skipWelcome();
   const app = await renderApp();
   expect(hasText(app, /Nothing recorded yet/)).toBe(true);
 
-  await pressText(app, 'Start monitoring');
+  await pressText(app, 'Start service');
   expect(native.requestPermission).toHaveBeenCalled();
   expect(native.start).toHaveBeenCalled();
-  expect(hasText(app, 'Monitoring')).toBe(true);
+  expect(hasText(app, 'Service active')).toBe(true);
   expect(hasText(app, /^Started 1 min ago/)).toBe(true);
 
-  await pressText(app, 'Stop monitoring');
+  await pressText(app, 'Stop service');
   expect(native.stop).toHaveBeenCalled();
-  expect(hasText(app, 'Not monitoring')).toBe(true);
+  expect(hasText(app, 'Service off')).toBe(true);
   await unmount(app);
 });
 
@@ -74,7 +74,7 @@ test('explains when VPN permission is refused', async () => {
   await skipWelcome();
   native.__state.permission = false;
   const app = await renderApp();
-  await pressText(app, 'Start monitoring');
+  await pressText(app, 'Start service');
   expect(native.start).not.toHaveBeenCalled();
   expect(hasText(app, /needs permission/)).toBe(true);
   await unmount(app);

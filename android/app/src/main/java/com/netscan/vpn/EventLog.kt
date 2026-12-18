@@ -96,6 +96,20 @@ object EventLog {
     return out.toString()
   }
 
+  /** Lookups since [time], and how many of them were blocked. */
+  @Synchronized
+  fun countSince(time: Long, apps: MutableSet<Int>? = null): Pair<Int, Int> {
+    var lookups = 0
+    var blocked = 0
+    for (event in events) {
+      if (event.optLong("time") < time) continue
+      lookups++
+      apps?.add(event.optInt("uid"))
+      if (!event.isNull("blocked")) blocked++
+    }
+    return lookups to blocked
+  }
+
   @Synchronized
   fun clear() {
     events.clear()

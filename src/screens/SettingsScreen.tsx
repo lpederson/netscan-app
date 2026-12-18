@@ -52,6 +52,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
     reverseDns: status?.reverseDns ?? true,
     autoStart: status?.autoStart ?? true,
     alerts: status?.alerts ?? true,
+    notificationStats: status?.notificationStats ?? true,
   };
   const reverseDns = options.reverseDns;
   const [preference, setPreference] = useState<ThemePreference | null>(null);
@@ -85,7 +86,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
       <ScrollView contentContainerStyle={styles.content}>
         <Header title="Settings" onBack={onBack} />
 
-        <SectionTitle>Monitoring</SectionTitle>
+        <SectionTitle>Service</SectionTitle>
         <Card>
           <Segmented
             label="Record"
@@ -100,7 +101,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
             {mode === 'all'
               ? 'All traffic goes through NetScan on the phone, so it sees every connection: the address, the server name, and how much data goes each way. Uses a little more battery.'
               : 'Only lookups go through NetScan. Lighter, but connections straight to an address, and their data, are not seen.'}
-            {status?.running ? ' Changing this restarts monitoring.' : ''}
+            {status?.running ? ' Changing this restarts the service.' : ''}
           </Text>
           <ToggleRow
             label="Look up names of addresses"
@@ -115,8 +116,14 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
             onChange={on => setOptions({ ...options, alerts: on })}
           />
           <ToggleRow
+            label="Live counts in the notification"
+            detail="While the service is active, its notification shows what was blocked, how many apps and connections, and the data since it started. On the lock screen it only says the service is active."
+            value={options.notificationStats}
+            onChange={on => setOptions({ ...options, notificationStats: on })}
+          />
+          <ToggleRow
             label="Start again after a restart"
-            detail="If monitoring was on, start it again when the phone restarts or NetScan is updated. For a guarantee, also set NetScan as the always-on VPN in Android settings."
+            detail="If the service was active, start it again when the phone restarts or NetScan is updated. For a guarantee, also set NetScan as the always-on VPN in Android settings."
             value={options.autoStart}
             onChange={on => setOptions({ ...options, autoStart: on })}
           />

@@ -94,6 +94,10 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
         .put("reverseDns", MonitorOptions.reverseDns)
         .put("autoStart", MonitorOptions.autoStart)
         .put("alerts", MonitorOptions.alerts)
+        .put("notificationStats", MonitorOptions.notificationStats)
+        .put("notificationsAllowed", notificationsAllowed())
+        .put("blockPausedUntil", BlockStore.policy.pausedUntil)
+        .put("blockPausedBy", BlockStore.pausedBy ?: JSONObject.NULL)
         .put("openConnections", ConnectionLog.openCount())
         .toString(),
     )
@@ -115,6 +119,26 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject("bad_watch_list", e.message, e)
+    }
+  }
+
+  private fun notificationsAllowed(): Boolean =
+    try {
+      context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+    } catch (_: Exception) {
+      true
+    }
+
+  override fun openNotificationSettings(promise: Promise) {
+    try {
+      val intent =
+        Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+          .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(intent)
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.reject("no_settings", e.message, e)
     }
   }
 

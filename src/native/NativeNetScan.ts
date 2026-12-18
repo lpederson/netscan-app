@@ -30,6 +30,8 @@ export interface Spec extends TurboModule {
   setMonitorOptions(json: string): Promise<void>;
   /** JSON: WatchEntry[] (src/alerts/watchList.ts), saved for alerts. */
   setWatchList(json: string): Promise<void>;
+  /** Opens Android's notification settings for NetScan. */
+  openNotificationSettings(): Promise<void>;
   /** Applies and saves compiled blocking settings (src/blocking/compile.ts). */
   setBlockConfig(json: string): Promise<void>;
   /**

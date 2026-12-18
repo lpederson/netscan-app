@@ -116,6 +116,22 @@ test('blocking can be switched off, paused and resumed', async () => {
   await unmount(app);
 });
 
+test('blocking needs the service, and says so', async () => {
+  native.__state.running = false;
+  const app = await openBlocking();
+  expect(
+    hasText(
+      app,
+      'On, but the service is off: nothing passes through NetScan, so nothing is blocked.',
+    ),
+  ).toBe(true);
+  await pressText(app, 'Start service');
+  expect(native.start).toHaveBeenCalled();
+  expect(hasText(app, 'On: blocking as set below.')).toBe(true);
+  expect(hasText(app, 'Start service')).toBe(false);
+  await unmount(app);
+});
+
 test('settings survive a restart', async () => {
   const first = await openBlocking();
   await toggle(first, 'Location data brokers', true);

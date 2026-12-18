@@ -89,7 +89,7 @@ function quarantineRule(rules: UserRule[], uid: number) {
 }
 
 export function BlockingProvider({ children }: { children: ReactNode }) {
-  const { trustedSites } = useNetScan();
+  const { trustedSites, status } = useNetScan();
   const [settings, setSettings] = useState<BlockSettings>(defaultBlockSettings);
   const [loaded, setLoaded] = useState(false);
   const [downloading, setDownloading] = useState<ReadonlySet<string>>(
@@ -100,8 +100,13 @@ export function BlockingProvider({ children }: { children: ReactNode }) {
   latest.current = settings;
 
   useEffect(() => {
-    loadBlockSettings()
-      .then(saved => {
+    Promise.all([loadBlockSettings(), NetScan.getStatus().catch(() => null)])
+      .then(([saved, native]) => {
+        // Paused or resumed from the notification while the app was closed.
+        if (native?.blockPausedBy === 'notification') {
+          saved = { ...saved, pausedUntil: native.blockPausedUntil };
+          saveBlockSettings(saved).catch(() => {});
+        }
         latest.current = saved;
         setSettings(saved);
       })
@@ -131,6 +136,17 @@ export function BlockingProvider({ children }: { children: ReactNode }) {
       );
     }
   }, [config, loaded]);
+
+  // Paused or resumed from the notification while the app is open.
+  useEffect(() => {
+    if (
+      loaded &&
+      status?.blockPausedBy === 'notification' &&
+      status.blockPausedUntil !== latest.current.pausedUntil
+    ) {
+      update(s => ({ ...s, pausedUntil: status.blockPausedUntil }));
+    }
+  }, [loaded, status, update]);
 
   const setEnabled = useCallback(
     (enabled: boolean) => update(s => ({ ...s, enabled, pausedUntil: 0 })),

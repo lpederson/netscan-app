@@ -26,6 +26,12 @@ object BlockStore {
   var policy: BlockPolicy = BlockPolicy()
     private set
 
+  /** Who paused blocking last: "notification" if it was the notification's button. */
+  @Volatile
+  var pausedBy: String? = null
+    private set
+
+  private var config: JSONObject? = null
   private var dir: File? = null
   /** Blocklists already in memory, by id, so a settings change doesn't reread them. */
   private val loadedLists = HashMap<String, Set<String>>()
@@ -37,7 +43,10 @@ object BlockStore {
     val file = File(context.filesDir, CONFIG_FILE)
     if (file.exists()) {
       try {
-        policy = build(JSONObject(file.readText()))
+        val saved = JSONObject(file.readText())
+        config = saved
+        pausedBy = saved.optString("pausedBy").ifEmpty { null }
+        policy = build(saved)
       } catch (e: Exception) {
         Log.w(TAG, "Could not read the saved blocking settings", e)
       }
@@ -48,8 +57,20 @@ object BlockStore {
   @Synchronized
   fun apply(configJson: String) {
     val config = JSONObject(configJson)
+    this.config = config
+    pausedBy = config.optString("pausedBy").ifEmpty { null }
     policy = build(config)
     dir?.let { File(it, CONFIG_FILE).writeText(configJson) }
+  }
+
+  /**
+   * Pauses blocking until [until] (0: resumes it), from the notification.
+   * The app adopts the change into its own settings when it next looks.
+   */
+  @Synchronized
+  fun pauseFromNotification(until: Long) {
+    val current = JSONObject((config ?: JSONObject()).toString())
+    apply(current.put("pausedUntil", until).put("pausedBy", "notification").toString())
   }
 
   fun parseConfig(config: JSONObject, lists: Map<String, Set<String>>): BlockPolicy {

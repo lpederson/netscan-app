@@ -27,7 +27,11 @@ export const native = require('../../src/native/NativeNetScan').default as {
       reverseDns: boolean;
       autoStart: boolean;
       alerts: boolean;
+      notificationStats: boolean;
     };
+    notificationsAllowed: boolean;
+    blockPausedUntil: number;
+    blockPausedBy: string | null;
     watchList: { suffix: string; what: string; name: string }[] | null;
   };
   __reset: () => void;

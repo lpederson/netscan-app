@@ -37,13 +37,15 @@ export default function BlockingScreen({
   onBack,
   onOpenRules,
   onOpenLists,
+  onOpenBlocked,
 }: {
   onBack: () => void;
   onOpenRules: () => void;
   onOpenLists: () => void;
+  onOpenBlocked: () => void;
 }) {
   const colors = useColors();
-  const { report, status } = useNetScan();
+  const { report, status, start, busy } = useNetScan();
   const blocking = useBlocking();
   const { settings } = blocking;
   const [importing, setImporting] = useState(false);
@@ -114,7 +116,8 @@ export default function BlockingScreen({
   } else if (paused) {
     state = `Paused until ${clockTime(settings.pausedUntil).slice(0, 5)}.`;
   } else if (!status?.running) {
-    state = 'On, but monitoring is stopped: start it to block.';
+    state =
+      'On, but the service is off: nothing passes through NetScan, so nothing is blocked.';
   } else {
     state = 'On: blocking as set below.';
   }
@@ -134,6 +137,11 @@ export default function BlockingScreen({
             value={settings.enabled}
             onChange={blocking.setEnabled}
           />
+          {settings.enabled && !status?.running && (
+            <View style={styles.row}>
+              <Button label="Start service" onPress={start} disabled={busy} />
+            </View>
+          )}
           {settings.enabled &&
             (paused ? (
               <View style={styles.row}>
@@ -246,6 +254,9 @@ export default function BlockingScreen({
             </Card>
           </>
         )}
+        <Card onPress={onOpenBlocked} accessibilityLabel="All blocked requests">
+          <Text style={{ color: colors.text }}>All blocked requests ›</Text>
+        </Card>
 
         <SectionTitle>Blocked lookups get</SectionTitle>
         <Card>

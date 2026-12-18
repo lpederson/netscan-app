@@ -61,6 +61,8 @@ export type MonitorOptions = {
   autoStart: boolean;
   /** Notify when an app contacts a dangerous server. */
   alerts: boolean;
+  /** Live counts in the monitoring notification. */
+  notificationStats: boolean;
 };
 
 export type AppInfo = {
@@ -88,6 +90,13 @@ export type MonitorStatus = {
   reverseDns: boolean;
   autoStart: boolean;
   alerts: boolean;
+  notificationStats: boolean;
+  /** Android lets NetScan show notifications (it asks on Android 13+). */
+  notificationsAllowed: boolean;
+  /** Blocking is paused until this time, as the native blocker has it. */
+  blockPausedUntil: number;
+  /** "notification" when the notification's button paused or resumed it. */
+  blockPausedBy: string | null;
   openConnections: number;
 };
 
@@ -107,6 +116,10 @@ const UNAVAILABLE: MonitorStatus = {
   reverseDns: true,
   autoStart: true,
   alerts: true,
+  notificationStats: true,
+  notificationsAllowed: true,
+  blockPausedUntil: 0,
+  blockPausedBy: null,
   openConnections: 0,
 };
 
@@ -195,6 +208,10 @@ export async function requestNotifications(): Promise<boolean> {
     PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
   );
   return result === PermissionsAndroid.RESULTS.GRANTED;
+}
+
+export async function openNotificationSettings(): Promise<void> {
+  await NativeNetScan?.openNotificationSettings();
 }
 
 /** Clears lookups and finished connections. */

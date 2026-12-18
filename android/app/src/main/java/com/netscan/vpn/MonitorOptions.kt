@@ -19,6 +19,9 @@ object MonitorOptions {
   /** Notify when an app contacts a dangerous server. */
   @Volatile var alerts = true
     private set
+  /** Show live counts (lookups, connections, data) in the monitoring notification. */
+  @Volatile var notificationStats = true
+    private set
 
   fun load(context: Context) {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -26,6 +29,7 @@ object MonitorOptions {
     reverseDns = prefs.getBoolean("reverseDns", true)
     autoStart = prefs.getBoolean("autoStart", true)
     alerts = prefs.getBoolean("alerts", true)
+    notificationStats = prefs.getBoolean("notificationStats", true)
     HostNames.reverseEnabled = reverseDns
   }
 
@@ -47,7 +51,9 @@ object MonitorOptions {
       .putBoolean("reverseDns", o.optBoolean("reverseDns", true))
       .putBoolean("autoStart", o.optBoolean("autoStart", true))
       .putBoolean("alerts", o.optBoolean("alerts", true))
+      .putBoolean("notificationStats", o.optBoolean("notificationStats", true))
       .apply()
+    notificationStats = o.optBoolean("notificationStats", true)
     alerts = o.optBoolean("alerts", true)
     autoStart = o.optBoolean("autoStart", true)
     captureAll = mode == "all"

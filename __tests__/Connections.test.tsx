@@ -63,7 +63,7 @@ async function unmount(app: Renderer) {
 
 it('shows connections on the dashboard and lists addresses', async () => {
   const app = await renderApp();
-  expect(hasText(app, /every connection by every app/)).toBe(true);
+  expect(hasText(app, /Every connection from every app passes through NetScan/)).toBe(true);
   expect(hasText(app, 'Connections')).toBe(true);
   expect(hasText(app, 'Flagged addresses')).toBe(true);
   // Flashlight went straight to an address on an odd port.
@@ -186,10 +186,11 @@ it('switches between capturing everything and lookups only', async () => {
       reverseDns: true,
       autoStart: true,
       alerts: true,
+      notificationStats: true,
     }),
   );
   expect(hasText(app, /Only lookups go through NetScan/)).toBe(true);
-  expect(hasText(app, /restarts monitoring/)).toBe(true);
+  expect(hasText(app, /restarts the service/)).toBe(true);
   expect(switchValue(app, 'Look up names of addresses')).toBe(true);
   await toggle(app, 'Look up names of addresses', false);
   expect(native.__state.options).toMatchObject({
@@ -199,6 +200,8 @@ it('switches between capturing everything and lookups only', async () => {
   });
   await toggle(app, 'Alert me about dangerous servers', false);
   expect(native.__state.options.alerts).toBe(false);
+  await toggle(app, 'Live counts in the notification', false);
+  expect(native.__state.options.notificationStats).toBe(false);
   await toggle(app, 'Start again after a restart', false);
   expect(native.__state.options.autoStart).toBe(false);
   await unmount(app);
@@ -234,5 +237,45 @@ it('gives the native side the servers to alert about', async () => {
   });
   // Trackers are too common to alert about.
   expect(list.some(e => e.suffix === 'appsflyer.com')).toBe(false);
+  await unmount(app);
+});
+
+it('adopts a pause made from the notification', async () => {
+  native.__state.blockPausedUntil = Date.now() + 15 * 60_000;
+  native.__state.blockPausedBy = 'notification';
+  const app = await renderApp();
+  await pressLabel(app, 'Blocking');
+  expect(hasText(app, /Paused until/)).toBe(true);
+  // Handed back to the native side as the app's own setting.
+  expect(native.__state.blockConfig.pausedUntil).toBe(
+    native.__state.blockPausedUntil,
+  );
+  expect(native.__state.blockPausedBy).toBeNull();
+
+  // Resumed from the notification while the app is open.
+  native.__state.blockPausedUntil = 0;
+  native.__state.blockPausedBy = 'notification';
+  await poll();
+  expect(native.__state.blockConfig.pausedUntil).toBe(0);
+  expect(hasText(app, /Paused until/)).toBe(false);
+  await unmount(app);
+});
+
+it('says when notifications are off and offers to turn them on', async () => {
+  native.__state.notificationsAllowed = false;
+  const app = await renderApp();
+  expect(hasText(app, /Notifications are off for NetScan/)).toBe(true);
+  // Tests run as iOS, where asking always "succeeds": no settings needed.
+  await pressText(app, 'Turn on notifications');
+  expect(native.openNotificationSettings).not.toHaveBeenCalled();
+  const { PermissionsAndroid, Platform } = require('react-native');
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest.spyOn(Platform, 'Version', 'get').mockReturnValue(34);
+  jest
+    .spyOn(PermissionsAndroid, 'request')
+    .mockResolvedValue(PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN);
+  await pressText(app, 'Turn on notifications');
+  expect(native.openNotificationSettings).toHaveBeenCalled();
+  jest.restoreAllMocks();
   await unmount(app);
 });

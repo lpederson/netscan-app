@@ -56,7 +56,7 @@ export default function AddressesScreen({
         ListEmptyComponent={
           <Text style={[styles.empty, { color: colors.muted }]}>
             {report.totalConnections === 0
-              ? 'No connections yet. Connections are recorded while monitoring in “All connections” mode (Settings).'
+              ? 'No connections yet. Connections are recorded while the service is active in “All connections” mode (Settings).'
               : 'None.'}
           </Text>
         }

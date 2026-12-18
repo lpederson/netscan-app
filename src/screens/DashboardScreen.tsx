@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import AppRow from '../components/AppRow';
 import { Button, Card, Header, SectionTitle } from '../components/ui';
 import { clockTime, formatTraffic, plural, timeAgo } from '../format';
+import * as NetScan from '../native/netscan';
 import { useBlocking } from '../state/BlockingContext';
 import { useNetScan } from '../state/NetScanContext';
 import { useColors } from '../theme';
@@ -13,6 +14,7 @@ const TOP_APPS = 5;
 
 export default function DashboardScreen({
   onOpenBlocking,
+  onOpenBlocked,
   onOpenApps,
   onOpenApp,
   onOpenActivity,
@@ -20,6 +22,7 @@ export default function DashboardScreen({
   onOpenSettings,
 }: {
   onOpenBlocking: () => void;
+  onOpenBlocked: () => void;
   onOpenApps: () => void;
   onOpenApp: (uid: number) => void;
   onOpenActivity: () => void;
@@ -27,7 +30,7 @@ export default function DashboardScreen({
   onOpenSettings: () => void;
 }) {
   const colors = useColors();
-  const { status, report, error, busy, start, stop } = useNetScan();
+  const { status, report, error, busy, start, stop, refresh } = useNetScan();
   const { settings: blockSettings } = useBlocking();
   const blockPaused =
     blockSettings.enabled && blockSettings.pausedUntil > Date.now();
@@ -94,25 +97,45 @@ export default function DashboardScreen({
             />
             <Text style={[styles.statusText, { color: colors.text }]}>
               {status && !status.available
-                ? 'Monitoring needs Android'
+                ? 'NetScan needs Android'
                 : running
-                ? 'Monitoring'
-                : 'Not monitoring'}
+                ? 'Service active'
+                : 'Service off'}
             </Text>
           </View>
           <Text style={[styles.statusDetail, { color: colors.muted }]}>
             {running && status?.startedAt
-              ? `Started ${timeAgo(status.startedAt)}. Recording ${
-                  status.capturing ? 'every connection' : 'lookups'
-                } by every app.`
-              : 'Start to record which servers your apps contact.'}
+              ? `Started ${timeAgo(status.startedAt)}. ${
+                  status.capturing
+                    ? 'Every connection from every app'
+                    : 'Every lookup by every app'
+                } passes through NetScan, is recorded and can be blocked.`
+              : 'Start the service to see which servers your apps contact and to block them.'}
           </Text>
           {status?.privateDnsStrict && running ? (
             <Text style={[styles.warning, { color: colors.severity.medium }]}>
               Private DNS is set to a provider in Android settings, so most
               lookups bypass NetScan. Set Settings › Network › Private DNS to
-              Off or Automatic while monitoring.
+              Off or Automatic while the service is active.
             </Text>
+          ) : null}
+          {running && status && !status.notificationsAllowed ? (
+            <View style={styles.notice}>
+              <Text style={[styles.warning, { color: colors.severity.medium }]}>
+                Notifications are off for NetScan, so you won’t see that the
+                service is active, its numbers and buttons, or alerts.
+              </Text>
+              <Button
+                kind="plain"
+                label="Turn on notifications"
+                onPress={async () => {
+                  if (!(await NetScan.requestNotifications())) {
+                    await NetScan.openNotificationSettings();
+                  }
+                  await refresh();
+                }}
+              />
+            </View>
           ) : null}
           {status?.lastError ? (
             <Text style={[styles.warning, { color: colors.danger }]}>
@@ -127,7 +150,7 @@ export default function DashboardScreen({
           {status?.available !== false && (
             <View style={styles.statusButton}>
               <Button
-                label={running ? 'Stop monitoring' : 'Start monitoring'}
+                label={running ? 'Stop service' : 'Start service'}
                 kind={running ? 'danger' : 'primary'}
                 disabled={busy || !status}
                 onPress={running ? stop : start}
@@ -180,12 +203,18 @@ export default function DashboardScreen({
           </Text>
         </Card>
 
+        <Card onPress={onOpenBlocked} style={styles.link}>
+          <Text style={[styles.linkText, { color: colors.text }]}>
+            Blocked requests ›
+          </Text>
+        </Card>
+
         <SectionTitle>Apps to review</SectionTitle>
         {flagged.length === 0 ? (
           <Card>
             <Text style={{ color: colors.muted }}>
               {report.totalLookups === 0
-                ? 'Nothing recorded yet. Start monitoring and use your phone as usual.'
+                ? 'Nothing recorded yet. Start the service and use your phone as usual.'
                 : 'Nothing suspicious so far.'}
             </Text>
           </Card>
@@ -243,6 +272,7 @@ const styles = StyleSheet.create({
   statusText: { fontSize: 20, fontWeight: '600' },
   statusDetail: { marginTop: 6, fontSize: 14 },
   warning: { marginTop: 10, fontSize: 14, lineHeight: 19 },
+  notice: { alignItems: 'flex-start' },
   statusButton: { marginTop: 16 },
   grid: {
     flexDirection: 'row',

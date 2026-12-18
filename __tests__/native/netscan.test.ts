@@ -52,6 +52,7 @@ it('reads changed connections and saves monitor options', async () => {
     reverseDns: false,
     autoStart: true,
     alerts: true,
+    notificationStats: true,
   });
   expect(native.__state.options).toMatchObject({
     mode: 'dns',
@@ -122,6 +123,7 @@ describe('without the native module (iOS)', () => {
         reverseDns: true,
         autoStart: true,
         alerts: true,
+        notificationStats: true,
       }),
     ).resolves.toBeUndefined();
   });

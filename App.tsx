@@ -3,12 +3,19 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
+import {
+  Linking,
+  StatusBar,
+  StyleSheet,
+  useColorScheme,
+  View,
+} from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import ActivityScreen from './src/screens/ActivityScreen';
 import AddressScreen from './src/screens/AddressScreen';
 import AddressesScreen from './src/screens/AddressesScreen';
+import BlockedScreen from './src/screens/BlockedScreen';
 import BlockingScreen from './src/screens/BlockingScreen';
 import BlocklistsScreen from './src/screens/BlocklistsScreen';
 import RuleEditorScreen, {
@@ -28,6 +35,9 @@ import {
   loadThemePreference,
 } from './src/storage/themePreference';
 
+/** Opened by the notification's "Show blocked" button. */
+const BLOCKED_URL = 'netscan://blocked';
+
 type Route =
   | { name: 'dashboard' }
   | { name: 'apps' }
@@ -37,6 +47,7 @@ type Route =
   | { name: 'address'; ip: string; uid?: number }
   | { name: 'settings' }
   | { name: 'blocking' }
+  | { name: 'blocked' }
   | { name: 'rules' }
   | { name: 'rule'; id?: string; draft?: RuleDraft }
   | { name: 'lists' };
@@ -65,6 +76,21 @@ function App() {
     [push],
   );
 
+  // "Show blocked" in the service notification opens netscan://blocked.
+  useEffect(() => {
+    if (phase !== 'main') return;
+    const open = (url?: string | null) => {
+      if (url === BLOCKED_URL) {
+        setStack([{ name: 'dashboard' }, { name: 'blocked' }]);
+      }
+    };
+    Linking.getInitialURL()
+      .then(open)
+      .catch(() => {});
+    const subscription = Linking.addEventListener('url', e => open(e.url));
+    return () => subscription.remove();
+  }, [phase]);
+
   useEffect(() => {
     // Apply the saved light/dark choice before the first screen shows.
     loadThemePreference()
@@ -90,6 +116,7 @@ function App() {
             {route.name === 'dashboard' && (
               <DashboardScreen
                 onOpenBlocking={() => push({ name: 'blocking' })}
+                onOpenBlocked={() => push({ name: 'blocked' })}
                 onOpenApps={() => push({ name: 'apps' })}
                 onOpenApp={openApp}
                 onOpenActivity={() => push({ name: 'activity' })}
@@ -135,6 +162,14 @@ function App() {
                 onBack={back}
                 onOpenRules={() => push({ name: 'rules' })}
                 onOpenLists={() => push({ name: 'lists' })}
+                onOpenBlocked={() => push({ name: 'blocked' })}
+              />
+            )}
+            {route.name === 'blocked' && (
+              <BlockedScreen
+                onBack={back}
+                onOpenApp={openApp}
+                onOpenAddress={openAddress}
               />
             )}
             {route.name === 'rules' && (

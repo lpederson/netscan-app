@@ -8,7 +8,7 @@ Built with React Native 0.88 (the layout follows `../react-native-demo`). It run
 
 NetScan starts a **local VPN** using Android's `VpnService`, which needs no root. Nothing leaves the phone through it: the "VPN" is NetScan itself, on the phone, and traffic goes on to the internet from there as usual. It is never decrypted or sent anywhere else. It names a made-up address (`10.111.222.2`) as the phone's DNS server, so every app's lookups reach NetScan.
 
-There are two modes (Settings › Monitoring):
+There are two modes (Settings › Service):
 
 - **All connections** (the default): every packet goes through the VPN. NetScan records each TCP and UDP connection: the app, the address and port, the bytes each way, and the server name.
 - **Lookups only:** only the DNS address is routed into the VPN, and other traffic bypasses NetScan entirely. Lighter, but connections straight to an address are not seen.
@@ -58,7 +58,19 @@ Lists live in [src/analysis/lists.ts](src/analysis/lists.ts). Keep entries to do
 
 ### Alerts
 
-When an app contacts a stalkerware vendor, a location data broker, an IP logger, a Tor gateway (or looks up a `.onion` name) or a tunnel service, NetScan shows a notification at once, even while the app is closed. It says whether the contact was blocked. Each app and server alerts at most once a day. Turn alerts off in Settings › Monitoring. The watch list comes from the same lists as the flags (`src/alerts/watchList.ts`) and is checked natively (`Alerts.kt`) against every lookup and every server name sent.
+When an app contacts a stalkerware vendor, a location data broker, an IP logger, a Tor gateway (or looks up a `.onion` name) or a tunnel service, NetScan shows a notification at once, even while the app is closed. It says whether the contact was blocked. Each app and server alerts at most once a day. Turn alerts off in Settings › Service. The watch list comes from the same lists as the flags (`src/alerts/watchList.ts`) and is checked natively (`Alerts.kt`) against every lookup and every server name sent.
+
+### The service and its notification
+
+Everything NetScan sees and blocks passes through its service, a VPN on the phone itself. While the service is active it records all the time, whether or not the app is open. **Blocking only happens while the service is active.** When it's off, traffic doesn't pass through NetScan, so nothing is blocked (the Blocking screen says so and offers **Start service**).
+
+While it's active, a notification shows:
+
+- whether blocking is on or paused, and how much was blocked;
+- how many apps, connections and lookups, and the data sent and received, since the service started;
+- buttons: **Pause 15 min** (or **Resume blocking**), **Show blocked**, and **Stop service**.
+
+A pause from the notification also shows in the app. The numbers can be turned off in Settings › Service. On the lock screen the notification only says the service is active. If notifications are off for NetScan, the dashboard offers to turn them on.
 
 ### Blocking
 
@@ -71,7 +83,7 @@ Open **Blocking** on the dashboard. Blocked lookups get NetScan's own answer: "n
 - **Blocking connections** (in "All connections" mode): a connection to a blocked address is refused at once (TCP gets a reset; UDP is dropped). A connection whose server name (SNI) is blocked is cut before anything reaches the server. A name only known from a lookup can _allow_ a connection but never block one, because many sites can share one address.
 - **Which wins:** your rules for one app, then your rules for all apps, then trusted sites, then categories, then blocklists. Within a level, a more specific domain wins; on a tie, allowing wins.
 - **Pause** for 5 minutes, 30 minutes or an hour, or switch blocking off. **Export and import** your settings as text.
-- The activity feed marks blocked lookups and can show only those. Blocked lookups don't count as "domains that don't exist" when judging apps.
+- **Blocked requests** (on the dashboard, on the Blocking screen, and in the notification) lists every blocked lookup and connection, newest first, with why it was blocked, plus the servers blocked most. The activity feed also marks blocked lookups and can show only those. Blocked lookups don't count as "domains that don't exist" when judging apps.
 
 The settings live in JavaScript (`src/blocking/`, `src/state/BlockingContext.tsx`). They are compiled into rules and handed to the native blocker (`BlockStore.kt`, `BlockPolicy.kt`), which saves them so blocking keeps working while NetScan is closed. `decide.ts` mirrors `BlockPolicy.kt` so the app can show why something is blocked; both are tested against [shared/block-policy-cases.json](shared/block-policy-cases.json).
 
@@ -82,7 +94,7 @@ The settings live in JavaScript (`src/blocking/`, `src/state/BlockingContext.tsx
 - QUIC (HTTP/3) encrypts its server name, so QUIC connections are named from lookups and reverse DNS only.
 - A new block on a domain applies when an app next looks the name up, usually within a minute. Address and server-name blocks apply to the next connection.
 - In "lookups only" mode it misses apps that use their own encrypted DNS (some browsers, with "secure DNS") or connect straight to IP addresses.
-- **Private DNS** (Settings › Network › Private DNS) set to a provider hostname sends lookups around NetScan. Set it to _Off_ or _Automatic_ while monitoring. The dashboard warns you when it detects this. When capturing all connections, the connections themselves are still seen.
+- **Private DNS** (Settings › Network › Private DNS) set to a provider hostname sends lookups around NetScan. Set it to _Off_ or _Automatic_ while the service is active. The dashboard warns you when it detects this. When capturing all connections, the connections themselves are still seen.
 - Android allows one VPN at a time, so turning on another VPN stops NetScan.
 - On Android 9 and older, lookups can't be tied to apps (they show as "Unknown app").
 
@@ -112,7 +124,7 @@ android/app/src/main/java/com/netscan/
   vpn/BlockStore.kt             saved block settings, blocklist downloads
   vpn/MonitorOptions.kt         capture mode, reverse DNS, alerts, auto-start
   vpn/Alerts.kt                 notifications for dangerous servers
-  vpn/RestartReceiver.kt        starts monitoring again after a reboot or update
+  vpn/RestartReceiver.kt        starts the service again after a reboot or update
 ```
 
 ## Run it on your phone
@@ -127,10 +139,10 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 1. On the phone, turn on **Developer options → USB debugging** and connect it by USB.
 2. `npm install`
 3. `npm start` in one terminal, then `npm run android` in another.
-4. In NetScan, tap **Start monitoring** and accept the VPN request. Android shows a key icon while it runs.
+4. In NetScan, tap **Start service** and accept the VPN request. Android shows a key icon while it runs.
 5. Use your phone as normal, then come back to **Apps to review**.
 
-If monitoring was on, NetScan starts it again after the phone restarts or the app is updated (Settings › Monitoring › Start again after a restart). For extra certainty, make NetScan the always-on VPN: Android Settings › Network › VPN › NetScan › Always-on VPN.
+If the service was active, NetScan starts it again after the phone restarts or the app is updated (Settings › Service › Start again after a restart). For extra certainty, make NetScan the always-on VPN: Android Settings › Network › VPN › NetScan › Always-on VPN.
 
 Or install a build from GitHub (below) without a computer attached.
 

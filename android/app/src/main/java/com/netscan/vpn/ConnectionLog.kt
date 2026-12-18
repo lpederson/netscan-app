@@ -165,6 +165,26 @@ object ConnectionLog {
     file?.delete()
   }
 
+  class Totals(val connections: Int, val blocked: Int, val bytesOut: Long, val bytesIn: Long)
+
+  /** Connections since [time]: how many, how many blocked, the data each way. */
+  @Synchronized
+  fun totalsSince(time: Long, apps: MutableSet<Int>? = null): Totals {
+    var count = 0
+    var blocked = 0
+    var out = 0L
+    var into = 0L
+    for (flow in flows.values) {
+      if (flow.time < time) continue
+      count++
+      if (flow.uid >= 0) apps?.add(flow.uid)
+      if (flow.blocked != null) blocked++
+      out += flow.bytesOut
+      into += flow.bytesIn
+    }
+    return Totals(count, blocked, out, into)
+  }
+
   @Synchronized
   fun openCount(): Int = flows.values.count { it.end == 0L }
 

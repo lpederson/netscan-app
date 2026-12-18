@@ -27,6 +27,8 @@ import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 /**
  * The monitor: a VPN on the phone itself. The VPN tells Android to use
@@ -48,11 +50,20 @@ class DnsVpnService : VpnService() {
   private var upstreamCheckedAt = 0L
   private val packagesByUid = ConcurrentHashMap<Int, List<String>>()
   private var forwarder: Forwarder? = null
+  private var ticker: ScheduledExecutorService? = null
+  @Volatile private var lastNotification = ""
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (intent?.action == ACTION_STOP) {
+      // Stopped on purpose (the app or the notification): stay off.
+      MonitorOptions.setWantRunning(this, false)
       shutDown()
       return START_NOT_STICKY
+    }
+    if (intent?.action == ACTION_PAUSE) {
+      BlockStore.pauseFromNotification(intent.getLongExtra(EXTRA_UNTIL, 0))
+      refreshNotification()
+      return START_STICKY
     }
     if (intent?.action == ACTION_RESTART) {
       if (tunnel != null) {
@@ -90,7 +101,7 @@ class DnsVpnService : VpnService() {
       try {
         val builder =
           Builder()
-            .setSession(if (captureAll) "NetScan connection monitor" else "NetScan DNS monitor")
+            .setSession(if (captureAll) "NetScan (all connections)" else "NetScan (lookups)")
             .addAddress(VPN_ADDRESS, 32)
             .addAddress(VPN_ADDRESS_V6, 128)
             .addDnsServer(DNS_ADDRESS)
@@ -147,6 +158,9 @@ class DnsVpnService : VpnService() {
     workers = null
     forwarder?.stop()
     forwarder = null
+    ticker?.shutdownNow()
+    ticker = null
+    lastNotification = ""
     try {
       tunnel?.close()
     } catch (_: IOException) {}
@@ -389,36 +403,138 @@ class DnsVpnService : VpnService() {
     val nm = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       nm.createNotificationChannel(
-        NotificationChannel(CHANNEL_ID, "Monitoring", NotificationManager.IMPORTANCE_LOW),
+        NotificationChannel(CHANNEL_ID, "Service status", NotificationManager.IMPORTANCE_LOW).apply {
+          description = "Shown while the NetScan service is active, with what it has seen and blocked"
+          setShowBadge(false)
+        },
       )
     }
-    val open =
-      PendingIntent.getActivity(
-        this,
-        0,
-        Intent(this, MainActivity::class.java),
-        PendingIntent.FLAG_IMMUTABLE,
-      )
-    val builder =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
-      else @Suppress("DEPRECATION") Notification.Builder(this)
-    val notification =
-      builder
-        .setSmallIcon(R.drawable.ic_shield)
-        .setContentTitle("NetScan is monitoring")
-        .setContentText(
-          if (captureAll) "Recording which apps connect to which servers"
-          else "Recording which apps look up which servers",
-        )
-        .setContentIntent(open)
-        .setOngoing(true)
-        .build()
+    val notification = buildNotification(captureAll)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
       startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
     } else {
       startForeground(NOTIFICATION_ID, notification)
     }
+    // Keep the counts fresh; only changed text is posted again.
+    ticker?.shutdownNow()
+    ticker =
+      Executors.newSingleThreadScheduledExecutor().apply {
+        scheduleWithFixedDelay({ refreshNotification() }, REFRESH_S, REFRESH_S, TimeUnit.SECONDS)
+      }
   }
+
+  private fun refreshNotification() {
+    if (!Status.running) return
+    try {
+      val notification = buildNotification(Status.capturing)
+      val key = notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString() +
+        notification.actions?.size
+      if (key == lastNotification) return
+      lastNotification = key
+      getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+    } catch (e: Exception) {
+      Log.w(TAG, "Could not update the notification", e)
+    }
+  }
+
+  /**
+   * Shown while the service is active: what passes through it, blocking, the
+   * headline numbers since it started, and buttons.
+   */
+  private fun buildNotification(captureAll: Boolean): Notification {
+    val now = System.currentTimeMillis()
+    val policy = BlockStore.policy
+    val blocking =
+      when {
+        !policy.enabled -> "Blocking off"
+        !policy.isActive(now) -> "Blocking paused until ${clock(policy.pausedUntil)}"
+        else -> "Blocking on"
+      }
+    val since = Status.startedAt
+    val apps = HashSet<Int>()
+    val (lookups, lookupsBlocked) = EventLog.countSince(since, apps)
+    val totals = if (captureAll) ConnectionLog.totalsSince(since, apps) else null
+    apps.remove(UID_UNKNOWN)
+    val blocked = lookupsBlocked + (totals?.blocked ?: 0)
+    val title = if (captureAll) "NetScan service active · all connections" else "NetScan service active · lookups only"
+
+    val builder = notificationBuilder()
+      .setSmallIcon(R.drawable.ic_shield)
+      .setContentTitle(title)
+      .setContentIntent(openApp(null))
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setShowWhen(false)
+      .setCategory(Notification.CATEGORY_SERVICE)
+      // On the lock screen, only that the service is on (not what apps did).
+      .setVisibility(Notification.VISIBILITY_PRIVATE)
+      .setPublicVersion(
+        notificationBuilder()
+          .setSmallIcon(R.drawable.ic_shield)
+          .setContentTitle("NetScan service active")
+          .setContentIntent(openApp(null))
+          .build(),
+      )
+    if (MonitorOptions.notificationStats) {
+      // Collapsed: one line. Expanded: the headline numbers.
+      builder.setContentText("$blocking · ${count(blocked, "blocked", "blocked")} · ${count(apps.size, "app")}")
+      val traffic =
+        if (totals != null) {
+          "${count(totals.connections, "connection")} from ${count(apps.size, "app")} · " +
+            "↑ ${bytes(totals.bytesOut)} ↓ ${bytes(totals.bytesIn)}"
+        } else {
+          "${count(apps.size, "app")} seen"
+        }
+      builder.setStyle(
+        Notification.BigTextStyle().bigText(
+          "$blocking · ${count(blocked, "blocked", "blocked")}\n" +
+            "$traffic\n" +
+            "${count(lookups, "lookup")} since ${clock(since)}",
+        ),
+      )
+    } else {
+      val what =
+        if (captureAll) "Every app's connections pass through NetScan"
+        else "Every app's lookups pass through NetScan"
+      builder.setContentText(blocking).setStyle(Notification.BigTextStyle().bigText("$blocking\n$what"))
+    }
+    // Android shows at most three buttons.
+    if (policy.enabled && policy.isActive(now)) {
+      builder.addAction(action("Pause 15 min", ACTION_PAUSE, 1, now + 15 * 60_000L))
+    } else if (policy.enabled) {
+      builder.addAction(action("Resume blocking", ACTION_PAUSE, 3, 0))
+    }
+    if (blocked > 0) {
+      @Suppress("DEPRECATION")
+      builder.addAction(Notification.Action.Builder(null, "Show blocked", openApp(BLOCKED_URL)).build())
+    }
+    builder.addAction(action("Stop service", ACTION_STOP, 4, 0))
+    return builder.build()
+  }
+
+  private fun notificationBuilder(): Notification.Builder =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
+    else @Suppress("DEPRECATION") Notification.Builder(this)
+
+  /** Opens the app; with [url], on that screen (read by the app's Linking). */
+  private fun openApp(url: String?): PendingIntent {
+    val intent = Intent(this, MainActivity::class.java)
+    if (url != null) intent.setAction(Intent.ACTION_VIEW).setData(android.net.Uri.parse(url))
+    return PendingIntent.getActivity(this, if (url == null) 0 else 5, intent, PendingIntent.FLAG_IMMUTABLE)
+  }
+
+  private fun action(label: String, intentAction: String, code: Int, until: Long): Notification.Action {
+    val intent = Intent(this, DnsVpnService::class.java).setAction(intentAction).putExtra(EXTRA_UNTIL, until)
+    val pending = PendingIntent.getService(this, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    @Suppress("DEPRECATION")
+    return Notification.Action.Builder(null, label, pending).build()
+  }
+
+  private fun clock(time: Long): String =
+    java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(time))
+
+  private fun count(n: Int, word: String, many: String = word + "s") =
+    "${java.text.NumberFormat.getIntegerInstance().format(n)} ${if (n == 1) word else many}"
 
   /** Read by the React Native module. */
   object Status {
@@ -435,6 +551,24 @@ class DnsVpnService : VpnService() {
     private const val TAG = "NetScanVpn"
     const val ACTION_STOP = "com.netscan.STOP"
     const val ACTION_RESTART = "com.netscan.RESTART"
+    const val ACTION_PAUSE = "com.netscan.PAUSE_BLOCKING"
+    private const val EXTRA_UNTIL = "until"
+    private const val REFRESH_S = 5L
+    const val BLOCKED_URL = "netscan://blocked"
+
+    /** "512 B", "3.4 MB". */
+    fun bytes(n: Long): String {
+      if (n < 1024) return "$n B"
+      val units = listOf("KB", "MB", "GB", "TB")
+      var value = n / 1024.0
+      var unit = 0
+      while (value >= 1024 && unit < units.size - 1) {
+        value /= 1024
+        unit++
+      }
+      return if (value < 10) String.format(java.util.Locale.US, "%.1f %s", value, units[unit])
+      else "${Math.round(value)} ${units[unit]}"
+    }
     const val UID_UNKNOWN = -1
     private const val VPN_ADDRESS = "10.111.222.1"
     private const val DNS_ADDRESS = "10.111.222.2"
