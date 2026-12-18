@@ -217,6 +217,20 @@ export const IP_LOGGERS: Record<string, ListEntry> = {
   'grabify.link': { name: 'Grabify' },
 };
 
+/**
+ * Package-name prefixes of Telegram and well-known Telegram clients, which
+ * talk to Telegram's servers (including the bot API) by design.
+ */
+export const TELEGRAM_CLIENTS = [
+  'org.telegram.',
+  'org.thunderdog.challegram',
+  'tw.nekomimi.nekogram',
+  'nekox.messenger',
+  'xyz.nextalone.nagram',
+  'com.exteragram.',
+  'org.forkgram.',
+];
+
 /** Websites that relay to Tor hidden services. */
 export const TOR_GATEWAYS: Record<string, ListEntry> = {
   'tor2web.org': { name: 'Tor2web' },

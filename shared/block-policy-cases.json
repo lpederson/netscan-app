@@ -1,0 +1,177 @@
+{
+  "about": "Cases both blocking deciders must agree on: src/blocking/decide.ts (__tests__/blocking/policy.test.ts) and BlockPolicy.kt (BlockPolicyTest.kt). expect: null when no rule applies.",
+  "config": {
+    "enabled": true,
+    "pausedUntil": 0,
+    "response": "nxdomain",
+    "uncloak": true,
+    "lists": [],
+    "rules": [
+      {
+        "pattern": "doubleclick.net",
+        "subdomains": true,
+        "allow": false,
+        "uid": null,
+        "except": ["com.google."],
+        "priority": 1020,
+        "reason": "Trackers · Google Ads"
+      },
+      {
+        "pattern": "top",
+        "subdomains": true,
+        "allow": false,
+        "uid": null,
+        "except": [],
+        "priority": 1010,
+        "reason": "Risky domain endings · .top"
+      },
+      {
+        "pattern": "example.org",
+        "subdomains": true,
+        "allow": true,
+        "uid": null,
+        "except": [],
+        "priority": 1520,
+        "reason": "Trusted site"
+      },
+      {
+        "pattern": "example.org",
+        "subdomains": false,
+        "allow": false,
+        "uid": null,
+        "except": [],
+        "priority": 2025,
+        "reason": "Your rule: block only example.org"
+      },
+      {
+        "pattern": "safe.doubleclick.net",
+        "subdomains": true,
+        "allow": true,
+        "uid": null,
+        "except": [],
+        "priority": 2030,
+        "reason": "Your rule: allow safe.doubleclick.net"
+      },
+      {
+        "pattern": "*",
+        "subdomains": true,
+        "allow": false,
+        "uid": 10100,
+        "except": [],
+        "priority": 3000,
+        "reason": "Your rule: everything for Flashlight"
+      },
+      {
+        "pattern": "api.flashlight.app",
+        "subdomains": true,
+        "allow": true,
+        "uid": 10100,
+        "except": [],
+        "priority": 3030,
+        "reason": "Your rule: allow api.flashlight.app for Flashlight"
+      },
+      {
+        "pattern": "tie.test",
+        "subdomains": true,
+        "allow": false,
+        "uid": null,
+        "except": [],
+        "priority": 2020,
+        "reason": "Your rule: block tie.test"
+      },
+      {
+        "pattern": "tie.test",
+        "subdomains": true,
+        "allow": true,
+        "uid": null,
+        "except": [],
+        "priority": 2020,
+        "reason": "Your rule: allow tie.test"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "domain": "stats.doubleclick.net",
+      "uid": 10200,
+      "packages": ["com.example.news"],
+      "expect": { "block": true, "reason": "Trackers · Google Ads" }
+    },
+    {
+      "domain": "stats.doubleclick.net",
+      "uid": 10050,
+      "packages": ["com.google.android.youtube"],
+      "expect": null
+    },
+    {
+      "domain": "x.safe.doubleclick.net",
+      "uid": 10200,
+      "packages": [],
+      "expect": {
+        "block": false,
+        "reason": "Your rule: allow safe.doubleclick.net"
+      }
+    },
+    {
+      "domain": "www.example.org",
+      "uid": 10200,
+      "packages": [],
+      "expect": { "block": false, "reason": "Trusted site" }
+    },
+    {
+      "domain": "example.org",
+      "uid": 10200,
+      "packages": [],
+      "expect": { "block": true, "reason": "Your rule: block only example.org" }
+    },
+    {
+      "domain": "EXAMPLE.ORG.",
+      "uid": 10200,
+      "packages": [],
+      "expect": { "block": true, "reason": "Your rule: block only example.org" }
+    },
+    {
+      "domain": "anything.com",
+      "uid": 10100,
+      "packages": ["com.example.flashlight"],
+      "expect": {
+        "block": true,
+        "reason": "Your rule: everything for Flashlight"
+      }
+    },
+    { "domain": "anything.com", "uid": 10200, "packages": [], "expect": null },
+    {
+      "domain": "cdn.api.flashlight.app",
+      "uid": 10100,
+      "packages": [],
+      "expect": {
+        "block": false,
+        "reason": "Your rule: allow api.flashlight.app for Flashlight"
+      }
+    },
+    {
+      "domain": "tie.test",
+      "uid": 10200,
+      "packages": [],
+      "expect": { "block": false, "reason": "Your rule: allow tie.test" }
+    },
+    {
+      "domain": "free-prizes.top",
+      "uid": 10200,
+      "packages": [],
+      "expect": { "block": true, "reason": "Risky domain endings · .top" }
+    },
+    {
+      "domain": "notdoubleclick.net",
+      "uid": 10200,
+      "packages": [],
+      "expect": null
+    },
+    {
+      "domain": "top",
+      "uid": 10200,
+      "packages": [],
+      "expect": { "block": true, "reason": "Risky domain endings · .top" }
+    }
+  ]
+}

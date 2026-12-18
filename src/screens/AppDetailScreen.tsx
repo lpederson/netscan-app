@@ -3,6 +3,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { isSideloaded, type DomainReport } from '../analysis/report';
+import { rulePatternFor } from '../blocking/patterns';
 import type { Finding } from '../analysis/rules';
 import {
   Button,
@@ -10,9 +11,12 @@ import {
   Header,
   SectionTitle,
   SeverityBadge,
+  Tag,
+  ToggleRow,
 } from '../components/ui';
 import { plural, timeAgo } from '../format';
 import type { AppInfo } from '../native/netscan';
+import { useBlocking } from '../state/BlockingContext';
 import { useNetScan } from '../state/NetScanContext';
 import { useColors } from '../theme';
 
@@ -56,7 +60,78 @@ function FindingText({ finding }: { finding: Finding }) {
   );
 }
 
-function DomainRow({ domain }: { domain: DomainReport }) {
+type AppRef = { uid: number; label: string; packages: string[] };
+
+/** Whether the domain is blocked now, and the buttons to change that. */
+function BlockControls({ domain, app }: { domain: DomainReport; app: AppRef }) {
+  const colors = useColors();
+  const blocking = useBlocking();
+  const decision = blocking.explain(domain.domain, app.uid, app.packages);
+  // Lists are only known natively: fall back to what happened last time.
+  const listBlock =
+    !decision &&
+    domain.lastBlocked &&
+    domain.blockedReason?.startsWith('Blocklist')
+      ? domain.blockedReason
+      : null;
+  const blocked = decision?.block ?? !!listBlock;
+  const reason = decision?.reason ?? listBlock;
+  const forApp = { uid: app.uid, label: app.label };
+  return (
+    <View style={styles.blockBox}>
+      <Text
+        style={[
+          styles.blockState,
+          { color: blocked ? colors.danger : colors.muted },
+        ]}
+      >
+        {blocked
+          ? `Blocked · ${reason}`
+          : reason
+          ? `Allowed · ${reason}`
+          : 'Not blocked'}
+      </Text>
+      <View style={styles.blockButtons}>
+        {decision?.ruleId ? (
+          <Button
+            kind="plain"
+            label="Remove your rule"
+            onPress={() => blocking.removeRule(decision.ruleId!)}
+          />
+        ) : null}
+        {!blocked && (
+          <>
+            <Button
+              kind="plain"
+              label="Block for this app"
+              onPress={() =>
+                blocking.setDomainRule(domain.domain, 'block', forApp)
+              }
+            />
+            <Button
+              kind="plain"
+              label="Block everywhere"
+              onPress={() =>
+                blocking.setDomainRule(domain.domain, 'block', null)
+              }
+            />
+          </>
+        )}
+        {blocked && (
+          <Button
+            kind="plain"
+            label="Allow for this app"
+            onPress={() =>
+              blocking.setDomainRule(domain.domain, 'allow', forApp)
+            }
+          />
+        )}
+      </View>
+    </View>
+  );
+}
+
+function DomainRow({ domain, app }: { domain: DomainReport; app: AppRef }) {
   const colors = useColors();
   const { setTrusted } = useNetScan();
   const [open, setOpen] = useState(false);
@@ -75,6 +150,7 @@ function DomainRow({ domain }: { domain: DomainReport }) {
           >
             {domain.domain}
           </Text>
+          {domain.lastBlocked && <Tag text="BLOCKED" color={colors.danger} />}
           {domain.trusted ? (
             <Text style={[styles.trusted, { color: colors.good }]}>
               Trusted
@@ -85,6 +161,7 @@ function DomainRow({ domain }: { domain: DomainReport }) {
         </View>
         <Text style={[styles.meta, { color: colors.muted }]}>
           {plural(domain.lookups, 'lookup')} · {timeAgo(domain.lastSeen)}
+          {domain.blocked > 0 ? ` · ${domain.blocked} blocked` : ''}
           {domain.missing > 0 ? ` · ${domain.missing} not found` : ''}
         </Text>
       </Pressable>
@@ -107,6 +184,7 @@ function DomainRow({ domain }: { domain: DomainReport }) {
           <Text style={[styles.detailLine, { color: colors.muted }]}>
             First seen {timeAgo(domain.firstSeen)}
           </Text>
+          <BlockControls domain={domain} app={app} />
           {(domain.severity || domain.trusted) && (
             <View style={styles.trustButton}>
               <Button
@@ -139,7 +217,29 @@ export default function AppDetailScreen({
 }) {
   const colors = useColors();
   const { report } = useNetScan();
+  const blocking = useBlocking();
   const app = report.apps.find(a => a.uid === uid);
+
+  const appRef: AppRef = {
+    uid,
+    label: app?.label ?? `App ${uid}`,
+    packages: app?.info?.packages ?? [],
+  };
+  // Trackers not yet blocked for this app, as the patterns to block.
+  const trackerSites = [
+    ...new Set(
+      (app?.domains ?? [])
+        .filter(
+          d =>
+            !d.trusted &&
+            d.findings.some(
+              f => f.rule === 'tracker' || f.rule === 'disguised-tracker',
+            ) &&
+            !blocking.explain(d.domain, uid, appRef.packages)?.block,
+        )
+        .map(d => rulePatternFor(d.domain)),
+    ),
+  ];
 
   if (!app) {
     return (
@@ -192,10 +292,46 @@ export default function AppDetailScreen({
                 <FindingText key={f.rule} finding={f} />
               ))}
             </Card>
+            {app.uid >= 0 && (
+              <>
+                <SectionTitle>Blocking</SectionTitle>
+                <Card>
+                  <ToggleRow
+                    label="Cut off this app"
+                    detail="Block every lookup it makes. Most of its internet stops working; your allow rules for it still apply."
+                    value={blocking.isQuarantined(app.uid)}
+                    onChange={on =>
+                      blocking.setAppQuarantined(app.uid, app.label, on)
+                    }
+                  />
+                  {trackerSites.length > 0 && (
+                    <View style={styles.trackerButton}>
+                      <Button
+                        kind="plain"
+                        label={`Block this app's trackers (${trackerSites.length})`}
+                        onPress={() =>
+                          trackerSites.forEach(site =>
+                            blocking.setDomainRule(site, 'block', appRef),
+                          )
+                        }
+                      />
+                    </View>
+                  )}
+                  <Text style={[styles.detailLine, { color: colors.muted }]}>
+                    {app.blocked > 0
+                      ? `${plural(
+                          app.blocked,
+                          'lookup',
+                        )} by this app blocked so far.`
+                      : 'Nothing blocked for this app yet. Open a domain below to block it.'}
+                  </Text>
+                </Card>
+              </>
+            )}
             <SectionTitle>Domains</SectionTitle>
           </>
         }
-        renderItem={({ item }) => <DomainRow domain={item} />}
+        renderItem={({ item }) => <DomainRow domain={item} app={appRef} />}
       />
     </SafeAreaView>
   );
@@ -214,5 +350,9 @@ const styles = StyleSheet.create({
   findingTitle: { fontSize: 14, fontWeight: '700' },
   findingDetail: { marginTop: 2, fontSize: 14, lineHeight: 19 },
   detailLine: { marginTop: 6, fontSize: 13 },
+  blockBox: { marginTop: 10 },
+  blockState: { fontSize: 14, fontWeight: '600' },
+  blockButtons: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 2 },
+  trackerButton: { alignItems: 'flex-start' },
   trustButton: { marginTop: 8, alignItems: 'flex-start' },
 });

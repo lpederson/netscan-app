@@ -24,6 +24,7 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -41,6 +42,7 @@ class DnsVpnService : VpnService() {
   private var output: FileOutputStream? = null
   private var upstreamCache: List<InetAddress> = emptyList()
   private var upstreamCheckedAt = 0L
+  private val packagesByUid = ConcurrentHashMap<Int, List<String>>()
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (intent?.action == ACTION_STOP) {
@@ -64,6 +66,7 @@ class DnsVpnService : VpnService() {
 
   private fun startUp() {
     EventLog.init(this)
+    BlockStore.init(this)
     showNotification()
     val pfd =
       try {
@@ -185,17 +188,75 @@ class DnsVpnService : VpnService() {
   }
 
   private fun forward(packet: UdpPacket, question: DnsQuestion, uid: Int, time: Long) {
+    val policy = BlockStore.policy
+    val packages = if (policy.isActive(time)) packagesOf(uid) else emptyList()
+    val decision = policy.decide(question.name, uid, packages, time)
+    if (decision?.block == true) {
+      answerBlocked(packet, question, policy, uid, time, decision.reason, null)
+      return
+    }
     var reply: ByteArray? = null
     for (server in upstreamServers()) {
       reply = ask(server, packet.payload)
       if (reply != null) break
     }
-    EventLog.add(time, uid, question, reply?.let { DnsMessage.parseAnswer(it) })
+    val answer = reply?.let { DnsMessage.parseAnswer(it) }
+    // A name that is an alias of a blocked one (a tracker given a
+    // first-party name) is blocked too, unless the name itself is allowed.
+    if (policy.uncloak && answer != null && decision == null) {
+      for (cname in answer.cnames) {
+        val hidden = policy.decide(cname, uid, packages, time)
+        if (hidden?.block == true) {
+          answerBlocked(packet, question, policy, uid, time, "Alias of $cname · ${hidden.reason}", answer)
+          return
+        }
+      }
+    }
+    EventLog.add(time, uid, question, answer)
     if (reply == null) return // the app's resolver will retry or give up
-    val out = UdpPacket.buildReply(packet, reply)
+    write(UdpPacket.buildReply(packet, reply))
+  }
+
+  private fun answerBlocked(
+    packet: UdpPacket,
+    question: DnsQuestion,
+    policy: BlockPolicy,
+    uid: Int,
+    time: Long,
+    reason: String,
+    answer: DnsAnswer?,
+  ) {
+    val reply = DnsMessage.blockedReply(packet.payload, question, policy.nullAddress)
+    EventLog.add(
+      time,
+      uid,
+      question,
+      DnsAnswer(
+        rcode = if (policy.nullAddress) 0 else DnsMessage.RCODE_NXDOMAIN,
+        addresses = emptyList(),
+        cnames = answer?.cnames ?: emptyList(),
+      ),
+      blocked = reason,
+    )
+    write(UdpPacket.buildReply(packet, reply))
+  }
+
+  private fun write(packet: ByteArray) {
     try {
-      output?.let { synchronized(it) { it.write(out) } }
+      output?.let { synchronized(it) { it.write(packet) } }
     } catch (_: IOException) {}
+  }
+
+  /** Package names of the app with [uid], for rules that spare an app's own company. */
+  private fun packagesOf(uid: Int): List<String> {
+    if (uid < 0) return emptyList()
+    return packagesByUid.getOrPut(uid) {
+      try {
+        packageManager.getPackagesForUid(uid)?.toList().orEmpty()
+      } catch (_: Exception) {
+        emptyList()
+      }
+    }
   }
 
   private fun ask(server: InetAddress, query: ByteArray): ByteArray? =

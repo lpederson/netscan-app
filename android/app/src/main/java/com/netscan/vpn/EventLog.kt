@@ -50,6 +50,8 @@ object EventLog {
     uid: Int,
     question: DnsQuestion,
     answer: DnsAnswer?,
+    /** Why NetScan blocked the lookup; null if it went ahead. */
+    blocked: String? = null,
   ) {
     val event =
       JSONObject()
@@ -62,6 +64,7 @@ object EventLog {
         .put("rcode", answer?.rcode ?: -1)
         .put("addresses", JSONArray(answer?.addresses ?: emptyList<String>()))
         .put("cnames", JSONArray(answer?.cnames ?: emptyList<String>()))
+        .put("blocked", blocked ?: JSONObject.NULL)
     events.addLast(event)
     if (events.size > MAX_EVENTS) events.removeFirst()
     persist(event)

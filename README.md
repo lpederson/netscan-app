@@ -34,9 +34,24 @@ app ──lookup "api.example.com"──▶ NetScan tunnel ──▶ the network
 
 Lists live in [src/analysis/lists.ts](src/analysis/lists.ts). Keep entries to domains whose purpose is well known: a wrong entry raises a false alarm. Tap a flagged domain and choose **Trust** to stop it counting.
 
+### Blocking
+
+Open **Blocking** on the dashboard. Blocked lookups get NetScan's own answer: "no such domain", or the address `0.0.0.0` if you choose. So the app never reaches the server. Your other traffic is still untouched.
+
+- **Automatic blocking:** choose a preset (Off, Security, Privacy, Strict) or switch on single categories: stalkerware, location brokers, IP loggers, Tor, tunnels, dynamic DNS, paste sites, Telegram bots used by non-Telegram apps, trackers and ads, public-IP checks, risky domain endings. As with flagging, a company's trackers are not blocked in its own apps.
+- **Unmask disguised trackers:** also block names that turn out to be aliases (CNAMEs) of blocked ones.
+- **Blocklists:** subscribe to HaGeZi or StevenBlack lists, or add your own over https (hosts files, plain domain lists and `||domain^` lists). They're downloaded and checked on the phone, up to 500,000 domains each.
+- **Your rules:** block or always allow a domain, exactly or with its subdomains, for all apps or one app. From an app's screen: block one domain for that app or everywhere, block all its trackers, or **cut off the app** (block every lookup it makes).
+- **Which wins:** your rules for one app, then your rules for all apps, then trusted sites, then categories, then blocklists. Within a level, a more specific domain wins; on a tie, allowing wins.
+- **Pause** for 5 minutes, 30 minutes or an hour, or switch blocking off. **Export and import** your settings as text.
+- The activity feed marks blocked lookups and can show only those. Blocked lookups don't count as "domains that don't exist" when judging apps.
+
+The settings live in JavaScript (`src/blocking/`, `src/state/BlockingContext.tsx`). They are compiled into rules and handed to the native blocker (`BlockStore.kt`, `BlockPolicy.kt`), which saves them so blocking keeps working while NetScan is closed. `decide.ts` mirrors `BlockPolicy.kt` so the app can show why something is blocked; both are tested against [shared/block-policy-cases.json](shared/block-policy-cases.json).
+
 ### What it can't see
 
 - It sees which servers apps contact, not what they send.
+- Blocking works on lookups. It can't stop apps that connect straight to IP addresses or use their own encrypted DNS. A new block applies when an app next looks the name up, usually within a minute.
 - It misses apps that use their own encrypted DNS (some browsers, with "secure DNS") or connect straight to IP addresses.
 - **Private DNS** (Settings › Network › Private DNS) set to a provider hostname sends lookups around NetScan. Set it to _Off_ or _Automatic_ while monitoring. The dashboard warns you when it detects this.
 - Android allows one VPN at a time, so turning on another VPN stops NetScan.
@@ -50,12 +65,15 @@ src/native/NativeNetScan.ts     TurboModule spec (codegen)
 src/native/netscan.ts           typed wrapper over the native module
 src/state/NetScanContext.tsx    polls the native log every 2 s, builds the report
 src/analysis/                   domain lists, rules, per-app report
+src/blocking/                   block categories, presets, rule compiler, decider
 src/screens/                    Welcome, Dashboard, Apps, App detail, Activity, Settings
 android/app/src/main/java/com/netscan/
   NetScanModule.kt              the React Native module: start/stop, events, app info
   vpn/DnsVpnService.kt          the DNS-only VPN
   vpn/Packets.kt, DnsMessage.kt IPv4/UDP and DNS parsing
   vpn/EventLog.kt               the lookup log
+  vpn/BlockPolicy.kt            block decisions (rules, lists)
+  vpn/BlockStore.kt             saved block settings, blocklist downloads
 ```
 
 ## Run it on your phone
@@ -107,5 +125,4 @@ keytool -genkeypair -v -storetype PKCS12 -keystore netscan-release.keystore \
 
 - Data usage per app (`NetworkStatsManager`), to spot apps uploading a lot in the background.
 - A notification when an app gets its first high-severity flag.
-- Blocking flagged domains (answer NXDOMAIN instead of forwarding).
 - Seeing TLS server names (SNI) for apps that skip DNS. This needs full packet forwarding, a much bigger job.

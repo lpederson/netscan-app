@@ -21,7 +21,8 @@ export function clockTime(time: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-/** "2 lookups", "1 lookup". */
-export function plural(count: number, word: string): string {
-  return `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
+/** "2 lookups", "1 lookup"; `many` for irregular plurals. */
+export function plural(count: number, word: string, many?: string): string {
+  const form = count === 1 ? word : many ?? `${word}s`;
+  return `${count.toLocaleString()} ${form}`;
 }

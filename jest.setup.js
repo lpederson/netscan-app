@@ -19,6 +19,8 @@ jest.mock('./src/native/NativeNetScan', () => {
     apps: {},
     privateDnsStrict: false,
     lastError: null,
+    blockConfig: null,
+    listDownloads: {},
   });
   const state = initial();
   const fake = {
@@ -52,6 +54,20 @@ jest.mock('./src/native/NativeNetScan', () => {
     clearEvents: jest.fn(async () => {
       state.events = [];
     }),
+    setBlockConfig: jest.fn(async json => {
+      state.blockConfig = JSON.parse(json);
+    }),
+    // state.listDownloads: id → {count} or {error}; default 1000 domains.
+    downloadBlocklists: jest.fn(async json =>
+      JSON.stringify(
+        JSON.parse(json).map(({ id }) => ({
+          id,
+          ...(state.listDownloads[id] ?? { count: 1000 }),
+          updatedAt: Date.now(),
+        })),
+      ),
+    ),
+    deleteBlocklistsExcept: jest.fn(async () => {}),
   };
   return { __esModule: true, default: fake };
 });

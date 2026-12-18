@@ -11,6 +11,7 @@ import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
+import com.netscan.vpn.BlockStore
 import com.netscan.vpn.DnsVpnService
 import com.netscan.vpn.EventLog
 import org.json.JSONArray
@@ -31,6 +32,7 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
   init {
     context.addActivityEventListener(activityListener)
     EventLog.init(context)
+    BlockStore.init(context)
   }
 
   override fun getName() = NAME
@@ -90,6 +92,36 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
   override fun clearEvents(promise: Promise) {
     EventLog.clear()
     promise.resolve(null)
+  }
+
+  override fun setBlockConfig(json: String, promise: Promise) {
+    try {
+      BlockStore.apply(json)
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.reject("bad_config", e.message, e)
+    }
+  }
+
+  override fun downloadBlocklists(json: String, promise: Promise) {
+    // Downloads take seconds: keep them off the module's thread.
+    Thread({
+      try {
+        promise.resolve(BlockStore.download(json))
+      } catch (e: Exception) {
+        promise.reject("download_failed", e.message, e)
+      }
+    }, "NetScanBlocklists").start()
+  }
+
+  override fun deleteBlocklistsExcept(json: String, promise: Promise) {
+    try {
+      val ids = JSONArray(json)
+      BlockStore.deleteListsExcept((0 until ids.length()).map { ids.getString(it) })
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.reject("delete_failed", e.message, e)
+    }
   }
 
   override fun getApps(uids: ReadableArray, promise: Promise) {

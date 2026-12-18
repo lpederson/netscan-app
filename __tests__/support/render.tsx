@@ -15,6 +15,8 @@ export const native = require('../../src/native/NativeNetScan').default as {
     apps: Record<number, AppInfo>;
     privateDnsStrict: boolean;
     lastError: string | null;
+    blockConfig: any;
+    listDownloads: Record<string, { count?: number; error?: string }>;
   };
   __reset: () => void;
   [method: string]: any;
@@ -118,4 +120,43 @@ export function appInfo(
     installer: 'com.android.vending',
     ...more,
   };
+}
+
+/** Types into the text field with this label. */
+export async function typeInto(
+  renderer: Renderer,
+  label: string,
+  text: string,
+) {
+  const { TextInput } = require('react-native');
+  const field = renderer.root
+    .findAllByType(TextInput)
+    .find((node: any) => node.props.accessibilityLabel === label);
+  if (!field) {
+    throw new Error(`No field labelled ${label}`);
+  }
+  await ReactTestRenderer.act(async () => field.props.onChangeText(text));
+}
+
+/** Flips the switch with this accessibility label. */
+export async function toggle(
+  renderer: Renderer,
+  label: string,
+  value: boolean,
+) {
+  const { Switch } = require('react-native');
+  const target = renderer.root
+    .findAllByType(Switch)
+    .find((node: any) => node.props.accessibilityLabel === label);
+  if (!target) {
+    throw new Error(`No switch labelled ${label}`);
+  }
+  await ReactTestRenderer.act(async () => target.props.onValueChange(value));
+}
+
+export function switchValue(renderer: Renderer, label: string): boolean {
+  const { Switch } = require('react-native');
+  return renderer.root
+    .findAllByType(Switch)
+    .find((node: any) => node.props.accessibilityLabel === label)!.props.value;
 }

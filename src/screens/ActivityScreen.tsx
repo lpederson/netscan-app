@@ -1,17 +1,10 @@
 import { useMemo, useState } from 'react';
-import {
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { normalize } from '../analysis/domains';
 import type { DomainReport } from '../analysis/report';
-import { Header } from '../components/ui';
+import { Header, Segmented, Tag } from '../components/ui';
 import { clockTime } from '../format';
 import { RCODE_NXDOMAIN, RCODE_NO_ANSWER } from '../native/netscan';
 import { useNetScan } from '../state/NetScanContext';
@@ -29,7 +22,7 @@ export default function ActivityScreen({
 }) {
   const colors = useColors();
   const { events, report } = useNetScan();
-  const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [show, setShow] = useState<'all' | 'flagged' | 'blocked'>('all');
 
   const lookup = useMemo(() => {
     const map = new Map<string, { label: string; domain: DomainReport }>();
@@ -48,12 +41,16 @@ export default function ActivityScreen({
       const found = lookup.get(`${event.uid} ${normalize(event.domain)}`);
       const severity =
         found && !found.domain.trusted ? found.domain.severity : null;
-      if (!flaggedOnly || severity) {
+      if (
+        show === 'all' ||
+        (show === 'flagged' && severity) ||
+        (show === 'blocked' && event.blocked)
+      ) {
         rows.push({ event, label: found?.label ?? 'Unknown app', severity });
       }
     }
     return rows;
-  }, [events, lookup, flaggedOnly]);
+  }, [events, lookup, show]);
 
   return (
     <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
@@ -65,20 +62,22 @@ export default function ActivityScreen({
           <>
             <Header title="Activity" onBack={onBack} />
             <View style={styles.filter}>
-              <Text style={[styles.filterText, { color: colors.text }]}>
-                Flagged only
-              </Text>
-              <Switch
-                accessibilityLabel="Flagged only"
-                value={flaggedOnly}
-                onValueChange={setFlaggedOnly}
+              <Segmented
+                label="Show"
+                options={[
+                  { value: 'all', label: 'All' },
+                  { value: 'flagged', label: 'Flagged' },
+                  { value: 'blocked', label: 'Blocked' },
+                ]}
+                value={show}
+                onChange={setShow}
               />
             </View>
           </>
         }
         ListEmptyComponent={
           <Text style={[styles.empty, { color: colors.muted }]}>
-            No lookups yet.
+            {show === 'blocked' ? 'Nothing blocked yet.' : 'No lookups yet.'}
           </Text>
         }
         renderItem={({ item: { event, label, severity } }) => (
@@ -100,18 +99,30 @@ export default function ActivityScreen({
               ]}
             />
             <View style={styles.body}>
-              <Text
-                style={[styles.domain, { color: colors.text }]}
-                numberOfLines={1}
-              >
-                {event.domain}
-              </Text>
+              <View style={styles.domainRow}>
+                <Text
+                  style={[
+                    styles.domain,
+                    { color: colors.text },
+                    !!event.blocked && styles.struck,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {event.domain}
+                </Text>
+                {event.blocked ? (
+                  <Tag text="BLOCKED" color={colors.danger} />
+                ) : null}
+              </View>
               <Text
                 style={[styles.meta, { color: colors.muted }]}
                 numberOfLines={1}
               >
                 {clockTime(event.time)} · {label} · {event.type}
-                {event.rcode === RCODE_NXDOMAIN ? ' · not found' : ''}
+                {event.blocked ? ` · ${event.blocked}` : ''}
+                {!event.blocked && event.rcode === RCODE_NXDOMAIN
+                  ? ' · not found'
+                  : ''}
                 {event.rcode === RCODE_NO_ANSWER ? ' · no answer' : ''}
               </Text>
             </View>
@@ -131,7 +142,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 8,
   },
-  filterText: { fontSize: 16 },
   empty: { marginTop: 24, textAlign: 'center' },
   item: {
     flexDirection: 'row',
@@ -143,6 +153,8 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4, marginRight: 10 },
   noDot: { backgroundColor: 'transparent' },
   body: { flex: 1 },
-  domain: { fontSize: 15 },
+  domainRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  domain: { flexShrink: 1, fontSize: 15 },
+  struck: { textDecorationLine: 'line-through' },
   meta: { marginTop: 2, fontSize: 12 },
 });

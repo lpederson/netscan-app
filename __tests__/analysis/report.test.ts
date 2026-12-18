@@ -138,3 +138,25 @@ it('names apps it knows nothing about', () => {
   const unknown = report.apps.find(a => a.uid === -1)!;
   expect(unknown.findings.map(f => f.rule)).toEqual(['unknown-app']);
 });
+
+it('counts blocked lookups apart from missing domains', () => {
+  const events = Array.from({ length: 12 }, (_, i) =>
+    event(10, `t${i}.tracker.example`, {
+      rcode: 3,
+      addresses: [],
+      blocked: 'Your rule: block tracker.example',
+    }),
+  );
+  const report = buildReport(events, apps(app(10)));
+  const only = report.apps[0];
+  // Blocking answers "no such domain", but that is not the app's doing.
+  expect(only.findings).toEqual([]);
+  expect(only.domains[0]).toMatchObject({
+    missing: 0,
+    blocked: 1,
+    lastBlocked: true,
+    blockedReason: 'Your rule: block tracker.example',
+  });
+  expect(only.blocked).toBe(12);
+  expect(report.totalBlocked).toBe(12);
+});

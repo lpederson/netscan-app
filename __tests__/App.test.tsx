@@ -180,8 +180,7 @@ describe('with recorded lookups', () => {
     await pressText(app, 'Live activity ›');
     expect(hasText(app, 'sync.notes.example')).toBe(true);
     expect(hasText(app, /· Notes · A · not found$/)).toBe(true);
-    const toggle = app.root.findByProps({ accessibilityLabel: 'Flagged only' });
-    await ReactTestRenderer.act(async () => toggle.props.onValueChange(true));
+    await pressLabel(app, 'Show: Flagged');
     expect(hasText(app, 'sync.notes.example')).toBe(false);
     expect(hasText(app, 'api.telegram.org')).toBe(true);
 

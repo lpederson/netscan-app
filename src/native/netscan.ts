@@ -1,3 +1,4 @@
+import type { NativeConfig } from '../blocking/types';
 import NativeNetScan from './NativeNetScan';
 
 /** One DNS lookup made by an app, as recorded by the monitor. */
@@ -15,6 +16,8 @@ export type LookupEvent = {
   addresses: string[];
   /** Names the domain is an alias for. */
   cnames: string[];
+  /** Why NetScan blocked it; null (or missing, before blocking) if it went ahead. */
+  blocked?: string | null;
 };
 
 export type AppInfo = {
@@ -100,4 +103,30 @@ export async function getApps(uids: number[]): Promise<AppInfo[]> {
 
 export async function clearEvents(): Promise<void> {
   await NativeNetScan?.clearEvents();
+}
+
+export async function setBlockConfig(config: NativeConfig): Promise<void> {
+  await NativeNetScan?.setBlockConfig(JSON.stringify(config));
+}
+
+export type ListDownload = {
+  id: string;
+  count?: number;
+  updatedAt?: number;
+  error?: string;
+};
+
+export async function downloadBlocklists(
+  lists: { id: string; url: string }[],
+): Promise<ListDownload[]> {
+  if (!NativeNetScan || lists.length === 0) {
+    return [];
+  }
+  return parseArray<ListDownload>(
+    await NativeNetScan.downloadBlocklists(JSON.stringify(lists)),
+  );
+}
+
+export async function deleteBlocklistsExcept(ids: string[]): Promise<void> {
+  await NativeNetScan?.deleteBlocklistsExcept(JSON.stringify(ids));
 }

@@ -3,7 +3,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import AppRow from '../components/AppRow';
 import { Button, Card, Header, SectionTitle } from '../components/ui';
-import { timeAgo } from '../format';
+import { clockTime, plural, timeAgo } from '../format';
+import { useBlocking } from '../state/BlockingContext';
 import { useNetScan } from '../state/NetScanContext';
 import { useColors } from '../theme';
 
@@ -11,11 +12,13 @@ import { useColors } from '../theme';
 const TOP_APPS = 5;
 
 export default function DashboardScreen({
+  onOpenBlocking,
   onOpenApps,
   onOpenApp,
   onOpenActivity,
   onOpenSettings,
 }: {
+  onOpenBlocking: () => void;
   onOpenApps: () => void;
   onOpenApp: (uid: number) => void;
   onOpenActivity: () => void;
@@ -23,6 +26,18 @@ export default function DashboardScreen({
 }) {
   const colors = useColors();
   const { status, report, error, busy, start, stop } = useNetScan();
+  const { settings: blockSettings } = useBlocking();
+  const blockPaused =
+    blockSettings.enabled && blockSettings.pausedUntil > Date.now();
+  const blockSummary = !blockSettings.enabled
+    ? 'Off'
+    : blockPaused
+    ? `Paused until ${clockTime(blockSettings.pausedUntil).slice(0, 5)}`
+    : [
+        plural(blockSettings.categories.length, 'category', 'categories'),
+        plural(blockSettings.lists.filter(l => l.enabled).length, 'list'),
+        plural(blockSettings.rules.filter(r => r.enabled).length, 'rule'),
+      ].join(' · ');
   const running = !!status?.running;
   const flagged = report.apps.filter(a => a.severity).slice(0, TOP_APPS);
 
@@ -130,6 +145,27 @@ export default function DashboardScreen({
           ))}
         </View>
 
+        <Card onPress={onOpenBlocking} accessibilityLabel="Blocking">
+          <View style={styles.blockingRow}>
+            <Text style={[styles.linkText, { color: colors.text }]}>
+              Blocking ›
+            </Text>
+            <Text
+              style={[
+                styles.blockedCount,
+                {
+                  color: report.totalBlocked > 0 ? colors.danger : colors.muted,
+                },
+              ]}
+            >
+              {plural(report.totalBlocked, 'blocked', 'blocked')}
+            </Text>
+          </View>
+          <Text style={[styles.statusDetail, { color: colors.muted }]}>
+            {blockSummary}
+          </Text>
+        </Card>
+
         <SectionTitle>Apps to review</SectionTitle>
         {flagged.length === 0 ? (
           <Card>
@@ -192,4 +228,10 @@ const styles = StyleSheet.create({
   statValue: { marginTop: 6, fontSize: 26, fontWeight: '600' },
   link: { marginTop: 4 },
   linkText: { fontSize: 17, fontWeight: '600' },
+  blockingRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  blockedCount: { fontSize: 15, fontWeight: '600' },
 });

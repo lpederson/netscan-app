@@ -3,7 +3,12 @@ package com.netscan.vpn
 import java.net.InetAddress
 
 /** What the monitor records from a DNS query and its answer. */
-data class DnsQuestion(val name: String, val type: Int)
+data class DnsQuestion(
+  val name: String,
+  val type: Int,
+  /** Where the question ends in the query (after its type and class). */
+  val end: Int = 0,
+)
 
 data class DnsAnswer(
   val rcode: Int,
@@ -17,6 +22,8 @@ object DnsMessage {
   const val TYPE_A = 1
   const val TYPE_CNAME = 5
   const val TYPE_AAAA = 28
+  const val RCODE_NXDOMAIN = 3
+  private const val BLOCKED_TTL = 60
 
   /** The first question of a DNS query, or null if it can't be read. */
   fun parseQuestion(message: ByteArray): DnsQuestion? {
@@ -26,7 +33,7 @@ object DnsMessage {
     if (UdpPacket.u16(message, 4) < 1) return null
     val name = readName(message, 12) ?: return null
     if (name.end + 4 > message.size) return null
-    return DnsQuestion(name.text.lowercase(), UdpPacket.u16(message, name.end))
+    return DnsQuestion(name.text.lowercase(), UdpPacket.u16(message, name.end), name.end + 4)
   }
 
   /** The response code and the address and alias records of a response. */
@@ -61,6 +68,37 @@ object DnsMessage {
       offset = dataStart + dataLength
     }
     return DnsAnswer(rcode, addresses, cnames)
+  }
+
+  /**
+   * NetScan's own answer to a blocked [query]: "no such domain", or with
+   * [nullAddress] an answer of 0.0.0.0 (A) or :: (AAAA) and no records for
+   * other types. Answers are kept for a minute.
+   */
+  fun blockedReply(query: ByteArray, question: DnsQuestion, nullAddress: Boolean): ByteArray {
+    val header = query.copyOfRange(0, 12)
+    // Response; keep the opcode and "recursion desired"; recursion available.
+    header[2] = ((query[2].toInt() and 0x79) or 0x80).toByte()
+    val answerSize =
+      when {
+        !nullAddress -> 0
+        question.type == TYPE_A -> 4
+        question.type == TYPE_AAAA -> 16
+        else -> 0
+      }
+    header[3] = (if (nullAddress) 0x80 else 0x80 or RCODE_NXDOMAIN).toByte()
+    header[4] = 0; header[5] = 1 // one question
+    header[6] = 0; header[7] = if (answerSize > 0) 1 else 0
+    for (i in 8 until 12) header[i] = 0
+    val questionBytes = query.copyOfRange(12, question.end)
+    if (answerSize == 0) return header + questionBytes
+    val answer = ByteArray(12 + answerSize)
+    answer[0] = 0xC0.toByte(); answer[1] = 12 // the name in the question
+    answer[2] = 0; answer[3] = question.type.toByte()
+    answer[4] = 0; answer[5] = 1 // class IN
+    answer[9] = BLOCKED_TTL.toByte() // TTL, seconds
+    answer[11] = answerSize.toByte() // address bytes stay zero
+    return header + questionBytes + answer
   }
 
   fun typeName(type: Int): String =

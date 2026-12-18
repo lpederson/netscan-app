@@ -13,8 +13,14 @@ export type DomainReport = {
   domain: string;
   site: string;
   lookups: number;
-  /** Lookups answered "no such domain". */
+  /** Lookups answered "no such domain" (not counting ones NetScan blocked). */
   missing: number;
+  /** Lookups NetScan blocked. */
+  blocked: number;
+  /** Why the latest blocked lookup was blocked. */
+  blockedReason: string | null;
+  /** Whether the latest lookup was blocked. */
+  lastBlocked: boolean;
   firstSeen: number;
   lastSeen: number;
   addresses: string[];
@@ -39,6 +45,7 @@ export type AppReport = {
   /** Ranks apps of the same severity. */
   score: number;
   flaggedDomains: number;
+  blocked: number;
 };
 
 export type Report = {
@@ -46,6 +53,7 @@ export type Report = {
   totalLookups: number;
   flaggedApps: number;
   flaggedDomains: number;
+  totalBlocked: number;
 };
 
 /** Package names of app stores whose apps are reviewed before release. */
@@ -117,6 +125,9 @@ export function buildReport(
         site,
         lookups: 0,
         missing: 0,
+        blocked: 0,
+        blockedReason: null,
+        lastBlocked: false,
         firstSeen: event.time,
         lastSeen: event.time,
         addresses: [],
@@ -128,8 +139,14 @@ export function buildReport(
       domains.set(name, report);
     }
     report.lookups++;
-    if (event.rcode === RCODE_NXDOMAIN) {
+    if (event.blocked) {
+      report.blocked++;
+      report.blockedReason = event.blocked;
+    } else if (event.rcode === RCODE_NXDOMAIN) {
       report.missing++;
+    }
+    if (event.time >= report.lastSeen) {
+      report.lastBlocked = !!event.blocked;
     }
     report.firstSeen = Math.min(report.firstSeen, event.time);
     report.lastSeen = Math.max(report.lastSeen, event.time);
@@ -207,6 +224,7 @@ export function buildReport(
       severity,
       score,
       flaggedDomains: counted.length,
+      blocked: domains.reduce((sum, d) => sum + d.blocked, 0),
     });
   }
 
@@ -214,6 +232,7 @@ export function buildReport(
   return {
     apps: appReports,
     totalLookups: events.length,
+    totalBlocked: events.filter(e => e.blocked).length,
     flaggedApps: appReports.filter(a => a.severity).length,
     flaggedDomains: new Set(
       appReports.flatMap(a =>

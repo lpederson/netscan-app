@@ -66,7 +66,7 @@ class DnsParsingTest {
 
   @Test
   fun parsesQuestionLowercased() {
-    assertEquals(DnsQuestion("example.com", 1), DnsMessage.parseQuestion(query))
+    assertEquals(DnsQuestion("example.com", 1, query.size), DnsMessage.parseQuestion(query))
   }
 
   @Test
@@ -107,5 +107,41 @@ class DnsParsingTest {
   fun stopsOnPointerLoops() {
     val header = bytes(0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0)
     assertNull(DnsMessage.parseQuestion(header + bytes(0xC0, 12, 0, 1, 0, 1)))
+  }
+
+  @Test
+  fun blockedReplyIsNxdomainForTheSameQuestion() {
+    val question = DnsMessage.parseQuestion(query)!!
+    val reply = DnsMessage.blockedReply(query, question, nullAddress = false)
+    assertEquals(0x12, reply[0].toInt())
+    assertEquals(0x34, reply[1].toInt())
+    // Response, recursion desired and available, NXDOMAIN.
+    assertEquals(0x81, reply[2].toInt() and 0xFF)
+    assertEquals(0x83, reply[3].toInt() and 0xFF)
+    val answer = DnsMessage.parseAnswer(reply)!!
+    assertEquals(3, answer.rcode)
+    assertEquals(emptyList<String>(), answer.addresses)
+    assertArrayEquals(query.copyOfRange(12, query.size), reply.copyOfRange(12, reply.size))
+  }
+
+  @Test
+  fun blockedReplyCanAnswerWithTheNullAddress() {
+    val a = DnsMessage.parseQuestion(query)!!
+    val replyA = DnsMessage.parseAnswer(DnsMessage.blockedReply(query, a, nullAddress = true))!!
+    assertEquals(0, replyA.rcode)
+    assertEquals(listOf("0.0.0.0"), replyA.addresses)
+
+    val aaaaQuery = query.copyOf().also { it[it.size - 3] = 28 }
+    val aaaa = DnsMessage.parseQuestion(aaaaQuery)!!
+    assertEquals(28, aaaa.type)
+    val replyAaaa = DnsMessage.parseAnswer(DnsMessage.blockedReply(aaaaQuery, aaaa, nullAddress = true))!!
+    assertEquals(listOf("0:0:0:0:0:0:0:0"), replyAaaa.addresses)
+
+    // Other types get an empty, successful answer.
+    val httpsQuery = query.copyOf().also { it[it.size - 3] = 65 }
+    val https = DnsMessage.parseQuestion(httpsQuery)!!
+    val replyHttps = DnsMessage.parseAnswer(DnsMessage.blockedReply(httpsQuery, https, nullAddress = true))!!
+    assertEquals(0, replyHttps.rcode)
+    assertEquals(emptyList<String>(), replyHttps.addresses)
   }
 }

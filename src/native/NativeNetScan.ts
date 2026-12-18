@@ -17,6 +17,15 @@ export interface Spec extends TurboModule {
   /** JSON: an AppInfo per uid. */
   getApps(uids: Array<number>): Promise<string>;
   clearEvents(): Promise<void>;
+  /** Applies and saves compiled blocking settings (src/blocking/compile.ts). */
+  setBlockConfig(json: string): Promise<void>;
+  /**
+   * JSON in: [{id, url}]. Downloads and saves each blocklist. JSON out:
+   * [{id, count, updatedAt}] or [{id, error}] per list.
+   */
+  downloadBlocklists(json: string): Promise<string>;
+  /** Deletes saved blocklists other than these ids (JSON array). */
+  deleteBlocklistsExcept(json: string): Promise<void>;
 }
 
 // Null where the module is missing (iOS, tests): the app shows that

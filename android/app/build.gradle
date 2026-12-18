@@ -134,6 +134,8 @@ dependencies {
 
     // Unit tests of the packet and DNS parsing (./gradlew testDebugUnitTest)
     testImplementation("junit:junit:4.13.2")
+    // A real org.json for tests (Android's is a stub off-device).
+    testImplementation("org.json:json:20240303")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

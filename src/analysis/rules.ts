@@ -15,6 +15,7 @@ import {
   PASTE_AND_FILE_DROPS,
   RISKY_TLDS,
   STALKERWARE,
+  TELEGRAM_CLIENTS,
   TOR_GATEWAYS,
   TRACKERS,
   TUNNEL_SERVICES,
@@ -214,9 +215,10 @@ export function classifyDomain(
   }
 
   if (domain === 'api.telegram.org' || domain.endsWith('.api.telegram.org')) {
-    // Telegram itself and the well-known third-party Telegram clients.
-    const telegramClient = /telegram|challegram|nekogram|nagram|nekox/i;
-    if (!packages.some(pkg => telegramClient.test(pkg))) {
+    const isClient = packages.some(pkg =>
+      TELEGRAM_CLIENTS.some(prefix => pkg.startsWith(prefix)),
+    );
+    if (!isClient) {
       findings.push({
         rule: 'telegram-bot',
         severity: 'medium',

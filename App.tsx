@@ -7,11 +7,18 @@ import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import ActivityScreen from './src/screens/ActivityScreen';
+import BlockingScreen from './src/screens/BlockingScreen';
+import BlocklistsScreen from './src/screens/BlocklistsScreen';
+import RuleEditorScreen, {
+  type RuleDraft,
+} from './src/screens/RuleEditorScreen';
+import RulesScreen from './src/screens/RulesScreen';
 import AppDetailScreen from './src/screens/AppDetailScreen';
 import AppsScreen from './src/screens/AppsScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import WelcomeScreen from './src/screens/WelcomeScreen';
+import { BlockingProvider } from './src/state/BlockingContext';
 import { NetScanProvider } from './src/state/NetScanContext';
 import { checkAndMarkFirstLaunch } from './src/storage/launchState';
 import {
@@ -24,7 +31,11 @@ type Route =
   | { name: 'apps' }
   | { name: 'app'; uid: number }
   | { name: 'activity' }
-  | { name: 'settings' };
+  | { name: 'settings' }
+  | { name: 'blocking' }
+  | { name: 'rules' }
+  | { name: 'rule'; id?: string; draft?: RuleDraft }
+  | { name: 'lists' };
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
@@ -67,24 +78,49 @@ function App() {
       )}
       {phase === 'main' && (
         <NetScanProvider>
-          {route.name === 'dashboard' && (
-            <DashboardScreen
-              onOpenApps={() => push({ name: 'apps' })}
-              onOpenApp={openApp}
-              onOpenActivity={() => push({ name: 'activity' })}
-              onOpenSettings={() => push({ name: 'settings' })}
-            />
-          )}
-          {route.name === 'apps' && (
-            <AppsScreen onBack={back} onOpenApp={openApp} />
-          )}
-          {route.name === 'app' && (
-            <AppDetailScreen uid={route.uid} onBack={back} />
-          )}
-          {route.name === 'activity' && (
-            <ActivityScreen onBack={back} onOpenApp={openApp} />
-          )}
-          {route.name === 'settings' && <SettingsScreen onBack={back} />}
+          <BlockingProvider>
+            {route.name === 'dashboard' && (
+              <DashboardScreen
+                onOpenBlocking={() => push({ name: 'blocking' })}
+                onOpenApps={() => push({ name: 'apps' })}
+                onOpenApp={openApp}
+                onOpenActivity={() => push({ name: 'activity' })}
+                onOpenSettings={() => push({ name: 'settings' })}
+              />
+            )}
+            {route.name === 'apps' && (
+              <AppsScreen onBack={back} onOpenApp={openApp} />
+            )}
+            {route.name === 'app' && (
+              <AppDetailScreen uid={route.uid} onBack={back} />
+            )}
+            {route.name === 'activity' && (
+              <ActivityScreen onBack={back} onOpenApp={openApp} />
+            )}
+            {route.name === 'settings' && <SettingsScreen onBack={back} />}
+            {route.name === 'blocking' && (
+              <BlockingScreen
+                onBack={back}
+                onOpenRules={() => push({ name: 'rules' })}
+                onOpenLists={() => push({ name: 'lists' })}
+              />
+            )}
+            {route.name === 'rules' && (
+              <RulesScreen
+                onBack={back}
+                onEditRule={id => push({ name: 'rule', id })}
+              />
+            )}
+            {route.name === 'rule' && (
+              <RuleEditorScreen
+                key={route.id ?? 'new'}
+                ruleId={route.id}
+                draft={route.draft}
+                onDone={back}
+              />
+            )}
+            {route.name === 'lists' && <BlocklistsScreen onBack={back} />}
+          </BlockingProvider>
         </NetScanProvider>
       )}
       {phase === 'loading' && (
