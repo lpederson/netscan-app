@@ -1,5 +1,5 @@
 {
-  "about": "Cases both blocking deciders must agree on: src/blocking/decide.ts (__tests__/blocking/policy.test.ts) and BlockPolicy.kt (BlockPolicyTest.kt). expect: null when no rule applies.",
+  "about": "Cases both blocking deciders must agree on: src/blocking/decide.ts (__tests__/blocking/policy.test.ts) and BlockPolicy.kt (BlockPolicyTest.kt). cases: lookups; connections: connections to an address, with the name the app sent (sure) and names whose lookups gave the address (hints). expect: null when no rule applies.",
   "config": {
     "enabled": true,
     "pausedUntil": 0,
@@ -12,7 +12,9 @@
         "subdomains": true,
         "allow": false,
         "uid": null,
-        "except": ["com.google."],
+        "except": [
+          "com.google."
+        ],
         "priority": 1020,
         "reason": "Trackers · Google Ads"
       },
@@ -87,6 +89,33 @@
         "except": [],
         "priority": 2020,
         "reason": "Your rule: allow tie.test"
+      },
+      {
+        "pattern": "203.0.113.0/24",
+        "subdomains": false,
+        "allow": false,
+        "uid": null,
+        "except": [],
+        "priority": 2025,
+        "reason": "Your rule: block 203.0.113.0/24"
+      },
+      {
+        "pattern": "203.0.113.7",
+        "subdomains": false,
+        "allow": true,
+        "uid": null,
+        "except": [],
+        "priority": 2033,
+        "reason": "Your rule: allow 203.0.113.7"
+      },
+      {
+        "pattern": "2001:db8::/32",
+        "subdomains": false,
+        "allow": false,
+        "uid": null,
+        "except": [],
+        "priority": 2033,
+        "reason": "Your rule: block 2001:db8::/32"
       }
     ]
   },
@@ -94,13 +123,20 @@
     {
       "domain": "stats.doubleclick.net",
       "uid": 10200,
-      "packages": ["com.example.news"],
-      "expect": { "block": true, "reason": "Trackers · Google Ads" }
+      "packages": [
+        "com.example.news"
+      ],
+      "expect": {
+        "block": true,
+        "reason": "Trackers · Google Ads"
+      }
     },
     {
       "domain": "stats.doubleclick.net",
       "uid": 10050,
-      "packages": ["com.google.android.youtube"],
+      "packages": [
+        "com.google.android.youtube"
+      ],
       "expect": null
     },
     {
@@ -116,30 +152,46 @@
       "domain": "www.example.org",
       "uid": 10200,
       "packages": [],
-      "expect": { "block": false, "reason": "Trusted site" }
+      "expect": {
+        "block": false,
+        "reason": "Trusted site"
+      }
     },
     {
       "domain": "example.org",
       "uid": 10200,
       "packages": [],
-      "expect": { "block": true, "reason": "Your rule: block only example.org" }
+      "expect": {
+        "block": true,
+        "reason": "Your rule: block only example.org"
+      }
     },
     {
       "domain": "EXAMPLE.ORG.",
       "uid": 10200,
       "packages": [],
-      "expect": { "block": true, "reason": "Your rule: block only example.org" }
+      "expect": {
+        "block": true,
+        "reason": "Your rule: block only example.org"
+      }
     },
     {
       "domain": "anything.com",
       "uid": 10100,
-      "packages": ["com.example.flashlight"],
+      "packages": [
+        "com.example.flashlight"
+      ],
       "expect": {
         "block": true,
         "reason": "Your rule: everything for Flashlight"
       }
     },
-    { "domain": "anything.com", "uid": 10200, "packages": [], "expect": null },
+    {
+      "domain": "anything.com",
+      "uid": 10200,
+      "packages": [],
+      "expect": null
+    },
     {
       "domain": "cdn.api.flashlight.app",
       "uid": 10100,
@@ -153,13 +205,19 @@
       "domain": "tie.test",
       "uid": 10200,
       "packages": [],
-      "expect": { "block": false, "reason": "Your rule: allow tie.test" }
+      "expect": {
+        "block": false,
+        "reason": "Your rule: allow tie.test"
+      }
     },
     {
       "domain": "free-prizes.top",
       "uid": 10200,
       "packages": [],
-      "expect": { "block": true, "reason": "Risky domain endings · .top" }
+      "expect": {
+        "block": true,
+        "reason": "Risky domain endings · .top"
+      }
     },
     {
       "domain": "notdoubleclick.net",
@@ -171,7 +229,125 @@
       "domain": "top",
       "uid": 10200,
       "packages": [],
-      "expect": { "block": true, "reason": "Risky domain endings · .top" }
+      "expect": {
+        "block": true,
+        "reason": "Risky domain endings · .top"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "ip": "203.0.113.5",
+      "sure": [],
+      "hints": [],
+      "uid": 10200,
+      "packages": [],
+      "expect": {
+        "block": true,
+        "reason": "Your rule: block 203.0.113.0/24"
+      }
+    },
+    {
+      "ip": "203.0.113.7",
+      "sure": [],
+      "hints": [],
+      "uid": 10200,
+      "packages": [],
+      "expect": {
+        "block": false,
+        "reason": "Your rule: allow 203.0.113.7"
+      }
+    },
+    {
+      "ip": "2001:db8:1::5",
+      "sure": [],
+      "hints": [],
+      "uid": 10200,
+      "packages": [],
+      "expect": {
+        "block": true,
+        "reason": "Your rule: block 2001:db8::/32"
+      }
+    },
+    {
+      "ip": "2001:db9::5",
+      "sure": [],
+      "hints": [],
+      "uid": 10200,
+      "packages": [],
+      "expect": null
+    },
+    {
+      "ip": "198.51.100.1",
+      "sure": [
+        "stats.doubleclick.net"
+      ],
+      "hints": [],
+      "uid": 10200,
+      "packages": [
+        "com.example.news"
+      ],
+      "expect": {
+        "block": true,
+        "reason": "Trackers · Google Ads"
+      }
+    },
+    {
+      "ip": "198.51.100.1",
+      "sure": [],
+      "hints": [
+        "stats.doubleclick.net"
+      ],
+      "uid": 10200,
+      "packages": [
+        "com.example.news"
+      ],
+      "expect": null
+    },
+    {
+      "ip": "198.51.100.1",
+      "sure": [],
+      "hints": [
+        "x.safe.doubleclick.net"
+      ],
+      "uid": 10200,
+      "packages": [],
+      "expect": {
+        "block": false,
+        "reason": "Your rule: allow safe.doubleclick.net"
+      }
+    },
+    {
+      "ip": "198.51.100.1",
+      "sure": [],
+      "hints": [
+        "api.flashlight.app"
+      ],
+      "uid": 10100,
+      "packages": [],
+      "expect": {
+        "block": false,
+        "reason": "Your rule: allow api.flashlight.app for Flashlight"
+      }
+    },
+    {
+      "ip": "198.51.100.1",
+      "sure": [],
+      "hints": [],
+      "uid": 10100,
+      "packages": [],
+      "expect": {
+        "block": true,
+        "reason": "Your rule: everything for Flashlight"
+      }
+    },
+    {
+      "ip": "198.51.100.1",
+      "sure": [],
+      "hints": [],
+      "uid": 10200,
+      "packages": [],
+      "expect": null
     }
   ]
 }

@@ -26,3 +26,23 @@ export function plural(count: number, word: string, many?: string): string {
   const form = count === 1 ? word : many ?? `${word}s`;
   return `${count.toLocaleString()} ${form}`;
 }
+
+/** "0 B", "12 KB", "3.4 MB", "1.2 GB". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+
+/** "↑ 1.2 MB ↓ 30 MB": sent and received. */
+export function formatTraffic(out: number, into: number): string {
+  return `↑ ${formatBytes(out)} ↓ ${formatBytes(into)}`;
+}

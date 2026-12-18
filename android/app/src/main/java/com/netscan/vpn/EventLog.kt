@@ -38,6 +38,16 @@ object EventLog {
           nextId = maxOf(nextId, event.optLong("id") + 1)
         }
       }
+      // Apps keep answers cached across a restart of NetScan: name their
+      // addresses from the saved lookups too.
+      for (event in events) {
+        val addresses = event.optJSONArray("addresses") ?: continue
+        HostNames.recordLookup(
+          event.optInt("uid", -1),
+          event.optString("domain"),
+          (0 until addresses.length()).map { addresses.getString(it) },
+        )
+      }
     } catch (e: Exception) {
       // A line cut short by a crash: keep what was read.
       Log.w(TAG, "Could not read the whole history", e)
@@ -52,6 +62,8 @@ object EventLog {
     answer: DnsAnswer?,
     /** Why NetScan blocked the lookup; null if it went ahead. */
     blocked: String? = null,
+    /** The DNS server the app chose itself, if it didn't use the phone's. */
+    server: String? = null,
   ) {
     val event =
       JSONObject()
@@ -65,6 +77,7 @@ object EventLog {
         .put("addresses", JSONArray(answer?.addresses ?: emptyList<String>()))
         .put("cnames", JSONArray(answer?.cnames ?: emptyList<String>()))
         .put("blocked", blocked ?: JSONObject.NULL)
+    if (server != null) event.put("server", server)
     events.addLast(event)
     if (events.size > MAX_EVENTS) events.removeFirst()
     persist(event)

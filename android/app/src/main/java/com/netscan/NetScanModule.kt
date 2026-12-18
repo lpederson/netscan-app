@@ -12,8 +12,10 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
 import com.netscan.vpn.BlockStore
+import com.netscan.vpn.ConnectionLog
 import com.netscan.vpn.DnsVpnService
 import com.netscan.vpn.EventLog
+import com.netscan.vpn.MonitorOptions
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -32,7 +34,9 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
   init {
     context.addActivityEventListener(activityListener)
     EventLog.init(context)
+    ConnectionLog.init(context)
     BlockStore.init(context)
+    MonitorOptions.load(context)
   }
 
   override fun getName() = NAME
@@ -81,6 +85,10 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
         .put("upstream", JSONArray(status.upstream))
         .put("privateDnsStrict", status.privateDnsStrict)
         .put("sdk", Build.VERSION.SDK_INT)
+        .put("mode", if (MonitorOptions.captureAll) "all" else "dns")
+        .put("capturing", status.running && status.capturing)
+        .put("reverseDns", MonitorOptions.reverseDns)
+        .put("openConnections", ConnectionLog.openCount())
         .toString(),
     )
   }
@@ -91,7 +99,22 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
 
   override fun clearEvents(promise: Promise) {
     EventLog.clear()
+    ConnectionLog.clear()
     promise.resolve(null)
+  }
+
+  override fun getConnections(afterSeq: Double, limit: Double, promise: Promise) {
+    promise.resolve(ConnectionLog.since(afterSeq.toLong(), limit.toInt()))
+  }
+
+  override fun setMonitorOptions(json: String, promise: Promise) {
+    try {
+      val modeChanged = MonitorOptions.save(context, json)
+      if (modeChanged && DnsVpnService.Status.running) DnsVpnService.restart(context)
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.reject("bad_options", e.message, e)
+    }
   }
 
   override fun setBlockConfig(json: String, promise: Promise) {

@@ -36,11 +36,59 @@ class BlockPolicy(
     val priority: Int,
     /** Shown to the user: why the lookup was blocked or allowed. */
     val reason: String,
-  )
+  ) {
+    /** Set when [pattern] is an address or network ("1.2.3.4", "2001:db8::/32"). */
+    val network: Cidr? = Cidr.parse(pattern)
+  }
 
   data class Decision(val block: Boolean, val reason: String)
 
   fun isActive(now: Long): Boolean = enabled && now >= pausedUntil
+
+  /**
+   * For a connection to [ip]: rules for the address or its network, rules
+   * for every connection ("*"), and rules for the names it goes by.
+   * [sureNames] (the name the app sent in the connection itself) count
+   * fully; [hintNames] (names whose lookups gave this address, which may be
+   * shared by many sites) can only allow, never block.
+   */
+  fun decideConnection(
+    ip: String,
+    sureNames: List<String>,
+    hintNames: List<String>,
+    uid: Int,
+    packages: List<String>,
+    now: Long,
+  ): Decision? {
+    if (!isActive(now)) return null
+    val address = Cidr.parse(ip)?.address
+    val sure = sureNames.map { it.lowercase().trimEnd('.') }
+    val hints = hintNames.map { it.lowercase().trimEnd('.') }
+    var best: Rule? = null
+    for (rule in rules) {
+      if (!appliesTo(rule, uid, packages)) continue
+      val network = rule.network
+      val hit =
+        when {
+          rule.pattern == "*" -> true
+          network != null -> address != null && network.contains(address)
+          else -> sure.any { nameMatches(rule, it) } || (rule.allow && hints.any { nameMatches(rule, it) })
+        }
+      if (hit) best = better(best, rule)
+    }
+    val current = best
+    if (current == null || current.priority < LIST_PRIORITY) {
+      for (name in sure) listContaining(name)?.let { return Decision(true, "Blocklist: $it") }
+    }
+    return current?.let { Decision(!it.allow, it.reason) }
+  }
+
+  private fun better(best: Rule?, rule: Rule): Rule =
+    if (
+      best == null ||
+        rule.priority > best.priority ||
+        (rule.priority == best.priority && rule.allow && !best.allow)
+    ) rule else best
 
   /** Null when no rule applies (the lookup goes ahead). */
   fun decide(domain: String, uid: Int, packages: List<String>, now: Long): Decision? {
@@ -48,15 +96,8 @@ class BlockPolicy(
     val name = domain.lowercase().trimEnd('.')
     var best: Rule? = null
     for (rule in rules) {
-      if (!matches(rule, name, uid, packages)) continue
-      val current = best
-      if (
-        current == null ||
-          rule.priority > current.priority ||
-          (rule.priority == current.priority && rule.allow && !current.allow)
-      ) {
-        best = rule
-      }
+      if (!appliesTo(rule, uid, packages)) continue
+      if (rule.pattern == "*" || nameMatches(rule, name)) best = better(best, rule)
     }
     val current = best
     if (current == null || current.priority < LIST_PRIORITY) {
@@ -78,17 +119,17 @@ class BlockPolicy(
     }
   }
 
-  private fun matches(rule: Rule, name: String, uid: Int, packages: List<String>): Boolean {
+  private fun appliesTo(rule: Rule, uid: Int, packages: List<String>): Boolean {
     if (rule.uid != null && rule.uid != uid) return false
-    if (rule.exceptPackages.isNotEmpty() &&
-      packages.any { pkg -> rule.exceptPackages.any { pkg.startsWith(it) } }
-    ) {
-      return false
-    }
-    return rule.pattern == "*" ||
-      name == rule.pattern ||
-      (rule.subdomains && name.endsWith("." + rule.pattern))
+    return rule.exceptPackages.isEmpty() ||
+      packages.none { pkg -> rule.exceptPackages.any { pkg.startsWith(it) } }
   }
+
+  /** A domain rule for [name] (an address rule never matches a name). */
+  private fun nameMatches(rule: Rule, name: String): Boolean =
+    rule.network == null &&
+      rule.pattern != "*" &&
+      (name == rule.pattern || (rule.subdomains && name.endsWith("." + rule.pattern)))
 
   companion object {
     const val LIST_PRIORITY = 900

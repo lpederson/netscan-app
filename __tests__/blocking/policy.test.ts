@@ -8,7 +8,7 @@ import {
   PRIORITY,
   specificity,
 } from '../../src/blocking/compile';
-import { decide, isActive } from '../../src/blocking/decide';
+import { decide, decideConnection, isActive } from '../../src/blocking/decide';
 import type { BlockSettings, NativeConfig } from '../../src/blocking/types';
 import { defaultBlockSettings } from '../../src/storage/blockSettings';
 
@@ -16,6 +16,14 @@ const fixture = require('../../shared/block-policy-cases.json') as {
   config: NativeConfig;
   cases: {
     domain: string;
+    uid: number;
+    packages: string[];
+    expect: { block: boolean; reason: string } | null;
+  }[];
+  connections: {
+    ip: string;
+    sure: string[];
+    hints: string[];
     uid: number;
     packages: string[];
     expect: { block: boolean; reason: string } | null;
@@ -32,6 +40,35 @@ describe('shared cases (also run by BlockPolicyTest.kt)', () => {
       );
     },
   );
+});
+
+describe('shared connection cases (also run by BlockPolicyTest.kt)', () => {
+  it.each(
+    fixture.connections.map(
+      c => [`${c.ip} ${c.sure} ${c.hints} by ${c.uid}`, c] as const,
+    ),
+  )('%s', (_name, c) => {
+    const result = decideConnection(
+      fixture.config,
+      c.ip,
+      c.sure,
+      c.hints,
+      c.uid,
+      c.packages,
+    );
+    expect(result && { block: result.block, reason: result.reason }).toEqual(
+      c.expect,
+    );
+  });
+
+  it('never matches an address rule to a lookup', () => {
+    expect(decide(fixture.config, '203.0.113.5', 10200, [])).toBeNull();
+  });
+
+  it('does nothing while off', () => {
+    const off = { ...fixture.config, enabled: false };
+    expect(decideConnection(off, '203.0.113.5', [], [], 1, [])).toBeNull();
+  });
 });
 
 it('does nothing while off or paused', () => {

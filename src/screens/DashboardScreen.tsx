@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import AppRow from '../components/AppRow';
 import { Button, Card, Header, SectionTitle } from '../components/ui';
-import { clockTime, plural, timeAgo } from '../format';
+import { clockTime, formatTraffic, plural, timeAgo } from '../format';
 import { useBlocking } from '../state/BlockingContext';
 import { useNetScan } from '../state/NetScanContext';
 import { useColors } from '../theme';
@@ -16,12 +16,14 @@ export default function DashboardScreen({
   onOpenApps,
   onOpenApp,
   onOpenActivity,
+  onOpenAddresses,
   onOpenSettings,
 }: {
   onOpenBlocking: () => void;
   onOpenApps: () => void;
   onOpenApp: (uid: number) => void;
   onOpenActivity: () => void;
+  onOpenAddresses: () => void;
   onOpenSettings: () => void;
 }) {
   const colors = useColors();
@@ -47,6 +49,18 @@ export default function DashboardScreen({
     { label: 'Suspicious apps', value: report.flaggedApps, alert: true },
     { label: 'Flagged domains', value: report.flaggedDomains, alert: true },
   ];
+  // Connections are recorded in "All connections" mode.
+  const showConnections = report.totalConnections > 0 || status?.mode !== 'dns';
+  if (showConnections) {
+    stats.push(
+      { label: 'Connections', value: report.totalConnections },
+      {
+        label: 'Flagged addresses',
+        value: report.flaggedAddresses,
+        alert: true,
+      },
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
@@ -88,9 +102,9 @@ export default function DashboardScreen({
           </View>
           <Text style={[styles.statusDetail, { color: colors.muted }]}>
             {running && status?.startedAt
-              ? `Started ${timeAgo(
-                  status.startedAt,
-                )}. Recording lookups by every app.`
+              ? `Started ${timeAgo(status.startedAt)}. Recording ${
+                  status.capturing ? 'every connection' : 'lookups'
+                } by every app.`
               : 'Start to record which servers your apps contact.'}
           </Text>
           {status?.privateDnsStrict && running ? (
@@ -190,6 +204,18 @@ export default function DashboardScreen({
             All apps ›
           </Text>
         </Card>
+        {showConnections && (
+          <Card onPress={onOpenAddresses} style={styles.link}>
+            <View style={styles.blockingRow}>
+              <Text style={[styles.linkText, { color: colors.text }]}>
+                Addresses ›
+              </Text>
+              <Text style={[styles.traffic, { color: colors.muted }]}>
+                {formatTraffic(report.bytesOut, report.bytesIn)}
+              </Text>
+            </View>
+          </Card>
+        )}
         <Card onPress={onOpenActivity} style={styles.link}>
           <Text style={[styles.linkText, { color: colors.text }]}>
             Live activity ›
@@ -234,4 +260,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   blockedCount: { fontSize: 15, fontWeight: '600' },
+  traffic: { fontSize: 14 },
 });

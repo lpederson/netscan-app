@@ -1,0 +1,212 @@
+/**
+ * @format
+ */
+
+import ReactTestRenderer from 'react-test-renderer';
+import { createAsyncStorage } from '@react-native-async-storage/async-storage';
+
+import { STORAGE_NAME } from '../src/storage/launchState';
+import {
+  appInfo,
+  changed,
+  connection,
+  hasText,
+  lookup,
+  native,
+  poll,
+  pressLabel,
+  pressText,
+  renderApp,
+  switchValue,
+  texts,
+  toggle,
+  typeInto,
+  type Renderer,
+} from './support/render';
+
+const rulesFor = (pattern: string) =>
+  native.__state.blockConfig.rules.filter((r: any) => r.pattern === pattern);
+
+beforeEach(async () => {
+  jest.useFakeTimers();
+  await createAsyncStorage(STORAGE_NAME).clear();
+  await createAsyncStorage(STORAGE_NAME).setItem('hasLaunchedBefore', 'true');
+  native.__reset();
+  jest.clearAllMocks();
+  native.__state.running = true;
+  native.__state.apps = {
+    10100: appInfo(10100, 'Flashlight', { installer: null }),
+    10200: appInfo(10200, 'News'),
+  };
+  native.__state.events = [lookup(10200, 'www.news.example')];
+  native.__state.connections = [
+    connection(10200, '93.184.216.34', {
+      sni: 'www.news.example',
+      lookup: 'www.news.example',
+      bytesIn: 2 * 1024 * 1024,
+    }),
+    connection(10100, '203.0.113.9', {
+      port: 4444,
+      ptr: 'host9.example.net',
+      end: null,
+    }),
+  ];
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+async function unmount(app: Renderer) {
+  await ReactTestRenderer.act(async () => app.unmount());
+}
+
+it('shows connections on the dashboard and lists addresses', async () => {
+  const app = await renderApp();
+  expect(hasText(app, /every connection by every app/)).toBe(true);
+  expect(hasText(app, 'Connections')).toBe(true);
+  expect(hasText(app, 'Flagged addresses')).toBe(true);
+  // Flashlight went straight to an address on an odd port.
+  expect(hasText(app, 'Flashlight')).toBe(true);
+
+  await pressText(app, 'Addresses ›');
+  expect(hasText(app, /2 addresses · 2 connections/)).toBe(true);
+  // The flagged one first, named by reverse DNS.
+  const all = texts(app);
+  expect(all.indexOf('host9.example.net')).toBeLessThan(
+    all.indexOf('www.news.example'),
+  );
+  await pressText(app, 'Flagged');
+  expect(hasText(app, 'www.news.example')).toBe(false);
+  await pressText(app, 'Blocked');
+  expect(hasText(app, 'None.')).toBe(true);
+  await unmount(app);
+});
+
+it('picks up new and changed connections as they come', async () => {
+  const app = await renderApp();
+  await pressText(app, 'Addresses ›');
+  const open = native.__state.connections[1];
+  native.__state.connections = [
+    changed(open, { bytesOut: 5 * 1024 * 1024, end: Date.now() }),
+    connection(10200, '198.51.100.4', { lookup: 'img.news.example' }),
+  ];
+  await poll();
+  expect(hasText(app, /3 addresses · 3 connections/)).toBe(true);
+  expect(hasText(app, /↑ 5.0 MB/)).toBe(true);
+  await unmount(app);
+});
+
+it('shows an address and blocks it', async () => {
+  const app = await renderApp();
+  await pressText(app, 'Addresses ›');
+  await pressLabel(app, 'host9.example.net');
+  expect(hasText(app, '203.0.113.9')).toBe(true);
+  expect(hasText(app, 'Connects straight to an address')).toBe(true);
+  expect(hasText(app, /reverse DNS/)).toBe(true);
+  expect(hasText(app, 'OPEN')).toBe(true);
+  expect(hasText(app, 'Flashlight ›')).toBe(true);
+
+  await pressText(app, 'Block everywhere');
+  expect(rulesFor('203.0.113.9')).toEqual([
+    expect.objectContaining({ allow: false, uid: null, subdomains: false }),
+  ]);
+  expect(hasText(app, /Blocked · Your rule: block 203.0.113.9/)).toBe(true);
+  await pressText(app, 'Remove your rule');
+  expect(rulesFor('203.0.113.9')).toEqual([]);
+
+  // To the app, then its own view of the address.
+  await pressText(app, 'Flashlight ›');
+  expect(hasText(app, /Addresses \(1\)/)).toBe(true);
+  await pressLabel(app, 'host9.example.net');
+  await pressText(app, 'Block for this app');
+  expect(rulesFor('203.0.113.9')).toEqual([
+    expect.objectContaining({ allow: false, uid: 10100 }),
+  ]);
+  // The allow replaces the block (one rule per address and app).
+  await pressText(app, 'Allow for this app');
+  expect(rulesFor('203.0.113.9')).toEqual([
+    expect.objectContaining({ allow: true, uid: 10100 }),
+  ]);
+  await unmount(app);
+});
+
+it('trusts the site of a flagged address', async () => {
+  native.__state.connections = [
+    connection(10200, '2.2.2.2', { sni: 'abcd.ngrok-free.app' }),
+  ];
+  const app = await renderApp();
+  await pressText(app, 'Addresses ›');
+  await pressLabel(app, 'abcd.ngrok-free.app');
+  expect(hasText(app, /sent by the app/)).toBe(true);
+  await pressText(app, 'Trust ngrok-free.app');
+  expect(hasText(app, 'Stop trusting ngrok-free.app')).toBe(true);
+  await unmount(app);
+});
+
+it('says when an address is unknown', async () => {
+  native.__state.connections = [];
+  const app = await renderApp();
+  await pressText(app, 'Addresses ›');
+  expect(hasText(app, /No connections yet/)).toBe(true);
+  await unmount(app);
+});
+
+it('shows connections in the activity feed', async () => {
+  native.__state.connections.push(
+    connection(10100, '203.0.113.50', {
+      blocked: 'Your rule: block 203.0.113.0/24',
+    }),
+  );
+  const app = await renderApp();
+  await pressText(app, 'Live activity ›');
+  await pressText(app, 'Connections');
+  expect(hasText(app, 'host9.example.net')).toBe(true);
+  expect(hasText(app, /203.0.113.9 TCP 4444/)).toBe(true);
+  expect(hasText(app, 'OPEN')).toBe(true);
+  await pressText(app, 'Blocked');
+  expect(hasText(app, '203.0.113.50')).toBe(true);
+  expect(hasText(app, 'host9.example.net')).toBe(false);
+  await pressText(app, 'Flagged');
+  expect(hasText(app, 'host9.example.net')).toBe(true);
+  await pressText(app, 'All');
+  await pressText(app, 'www.news.example');
+  expect(hasText(app, /sent by the app/)).toBe(true);
+  await unmount(app);
+});
+
+it('switches between capturing everything and lookups only', async () => {
+  const app = await renderApp();
+  await pressLabel(app, 'Settings');
+  expect(hasText(app, /All traffic goes through NetScan/)).toBe(true);
+  await pressText(app, 'Lookups only');
+  expect(native.setMonitorOptions).toHaveBeenCalledWith(
+    JSON.stringify({ mode: 'dns', reverseDns: true }),
+  );
+  expect(hasText(app, /Only lookups go through NetScan/)).toBe(true);
+  expect(hasText(app, /restarts monitoring/)).toBe(true);
+  expect(switchValue(app, 'Look up names of addresses')).toBe(true);
+  await toggle(app, 'Look up names of addresses', false);
+  expect(native.__state.options).toEqual({ mode: 'dns', reverseDns: false });
+  await unmount(app);
+});
+
+it('makes address and network rules in the editor', async () => {
+  const app = await renderApp();
+  await pressLabel(app, 'Blocking');
+  await pressText(app, 'Your rules ›');
+  await pressText(app, 'Add');
+  const field = 'Domain, address or network (or * for everything one app does)';
+  await typeInto(app, field, '203.0.113.77/24');
+  expect(hasText(app, 'Include subdomains')).toBe(false);
+  await pressText(app, 'Save rule');
+  expect(rulesFor('203.0.113.0/24')).toEqual([
+    expect.objectContaining({
+      allow: false,
+      subdomains: false,
+      priority: 2025,
+    }),
+  ]);
+  expect(hasText(app, 'Network 203.0.113.0/24')).toBe(true);
+  await unmount(app);
+});

@@ -6,16 +6,31 @@ Built with React Native 0.88 (the layout follows `../react-native-demo`). It run
 
 ## How it works
 
-NetScan starts a **local VPN** using Android's `VpnService`, which needs no root. The VPN carries **only DNS**. It names a made-up address (`10.111.222.2`) as the phone's DNS server and routes only that address into the tunnel. All other traffic goes out as normal: it is not slowed, decrypted or sent anywhere.
+NetScan starts a **local VPN** using Android's `VpnService`, which needs no root. Nothing leaves the phone through it: the "VPN" is NetScan itself, on the phone, and traffic goes on to the internet from there as usual. It is never decrypted or sent anywhere else. It names a made-up address (`10.111.222.2`) as the phone's DNS server, so every app's lookups reach NetScan.
+
+There are two modes (Settings › Monitoring):
+
+- **All connections** (the default): every packet goes through the VPN. NetScan records each TCP and UDP connection: the app, the address and port, the bytes each way, and the server name.
+- **Lookups only:** only the DNS address is routed into the VPN, and other traffic bypasses NetScan entirely. Lighter, but connections straight to an address are not seen.
 
 ```
-app ──lookup "api.example.com"──▶ NetScan tunnel ──▶ the network's real DNS server
-                                      │
-                       records: app (uid), name, answer, time
+app ──lookup "api.example.com"──▶ NetScan ──▶ the network's real DNS server
+                                      │   records: app (uid), name, answer, time
+app ──TCP/UDP to 93.184.216.34:443──▶ NetScan ──own socket──▶ 93.184.216.34:443
+                                      │   records: app, address, port, bytes,
+                                      │   server name (TLS SNI / HTTP Host)
 ```
+
+**How the capture works** (`Forwarder.kt`). NetScan is a small user-space TCP/IP endpoint written in Kotlin, with no native code. For each new TCP connection from an app it opens its own socket to the same address, outside the VPN. Toward the app it plays the server's side of TCP: it answers the handshake once its own socket connects, acknowledges what the app sends, sends what the server sends back, and resends anything the app hasn't acknowledged. UDP (QUIC, calls, games) is relayed datagram by datagram. One thread runs everything on Java NIO. On the emulator a 50 MB download runs at the same speed with or without the capture.
+
+**Names for addresses**, best first:
+
+1. **Sent by the app:** the TLS ClientHello's server name (SNI) or the HTTP `Host` header, read from the first bytes of the connection. It holds those bytes until the name is known, so a blocked name never reaches the server.
+2. **Looked up:** the name the app looked up whose answer gave this address (`HostNames.kt`), known as the connection starts.
+3. **Reverse DNS:** a background PTR lookup of the address (optimistic: the connection doesn't wait for it). It often names the host or the cloud provider (`text-lb.ulsfo.wikimedia.org`). You can turn it off; when on, the phone's DNS server sees which addresses are asked about.
 
 - **Which app made the lookup:** Android 10+ answers `ConnectivityManager.getConnectionOwnerUid` for the VPN app. NetScan uses the uid to look up the app's name, package and installer.
-- **The log** (`EventLog.kt`): the latest 20,000 lookups, kept in the app's private storage. It never leaves the phone.
+- **The logs** (`EventLog.kt`, `ConnectionLog.kt`): the latest 20,000 lookups and 5,000 connections, kept in the app's private storage. They never leave the phone.
 - **The analysis** (`src/analysis/`) runs in JavaScript on the phone:
 
 | Rule                                                                     | Severity | What it means                                                                                             |
@@ -31,6 +46,13 @@ app ──lookup "api.example.com"──▶ NetScan tunnel ──▶ the network
 | Random-looking or very long name                                         | Medium   | Generated domains; data hidden in DNS (tunnelling)                                                        |
 | Tracker                                                                  | Low      | Ads, analytics, attribution. Skipped when the tracker belongs to the app's own company (Facebook → Meta). |
 | Public-IP check, risky TLD                                               | Low      |                                                                                                           |
+| Uploaded 50 MB+ (more than received)                                     | Medium   | Files or recordings sent away, unless it's a backup you started                                           |
+| Contacted 10+ devices on your network                                    | Medium   | A scan of your local network                                                                              |
+| Connects straight to an address on an unusual port                       | Medium   | No lookup, no server name: the address was built in. How malware reaches servers with no name to block.   |
+| Connects straight to an address; unusual port; unencrypted HTTP          | Low      |                                                                                                           |
+| Uses its own DNS server                                                  | Low      | Lookups sent to a server of the app's choosing (plain or port 853), around the phone's DNS                |
+
+Connection rules are in [src/analysis/connections.ts](src/analysis/connections.ts). A name an app sent but never looked up (because its lookups were encrypted, say) is judged by the domain rules too.
 
 Lists live in [src/analysis/lists.ts](src/analysis/lists.ts). Keep entries to domains whose purpose is well known: a wrong entry raises a false alarm. Tap a flagged domain and choose **Trust** to stop it counting.
 
@@ -41,7 +63,8 @@ Open **Blocking** on the dashboard. Blocked lookups get NetScan's own answer: "n
 - **Automatic blocking:** choose a preset (Off, Security, Privacy, Strict) or switch on single categories: stalkerware, location brokers, IP loggers, Tor, tunnels, dynamic DNS, paste sites, Telegram bots used by non-Telegram apps, trackers and ads, public-IP checks, risky domain endings. As with flagging, a company's trackers are not blocked in its own apps.
 - **Unmask disguised trackers:** also block names that turn out to be aliases (CNAMEs) of blocked ones.
 - **Blocklists:** subscribe to HaGeZi or StevenBlack lists, or add your own over https (hosts files, plain domain lists and `||domain^` lists). They're downloaded and checked on the phone, up to 500,000 domains each.
-- **Your rules:** block or always allow a domain, exactly or with its subdomains, for all apps or one app. From an app's screen: block one domain for that app or everywhere, block all its trackers, or **cut off the app** (block every lookup it makes).
+- **Your rules:** block or always allow a domain (exactly or with its subdomains), an address (`203.0.113.7`) or a network (`203.0.113.0/24`, `2001:db8::/32`), for all apps or for one. From an app's screen: block one domain or address for that app or everywhere, block all its trackers, or **cut off the app** (block every lookup and connection it makes).
+- **Blocking connections** (in "All connections" mode): a connection to a blocked address is refused at once (TCP gets a reset; UDP is dropped). A connection whose server name (SNI) is blocked is cut before anything reaches the server. A name only known from a lookup can _allow_ a connection but never block one, because many sites can share one address.
 - **Which wins:** your rules for one app, then your rules for all apps, then trusted sites, then categories, then blocklists. Within a level, a more specific domain wins; on a tie, allowing wins.
 - **Pause** for 5 minutes, 30 minutes or an hour, or switch blocking off. **Export and import** your settings as text.
 - The activity feed marks blocked lookups and can show only those. Blocked lookups don't count as "domains that don't exist" when judging apps.
@@ -50,10 +73,12 @@ The settings live in JavaScript (`src/blocking/`, `src/state/BlockingContext.tsx
 
 ### What it can't see
 
-- It sees which servers apps contact, not what they send.
-- Blocking works on lookups. It can't stop apps that connect straight to IP addresses or use their own encrypted DNS. A new block applies when an app next looks the name up, usually within a minute.
-- It misses apps that use their own encrypted DNS (some browsers, with "secure DNS") or connect straight to IP addresses.
-- **Private DNS** (Settings › Network › Private DNS) set to a provider hostname sends lookups around NetScan. Set it to _Off_ or _Automatic_ while monitoring. The dashboard warns you when it detects this.
+- It sees which servers apps contact and how much they send, never what they send: encrypted traffic stays encrypted.
+- **Ping (ICMP) doesn't work** while capturing all connections; NetScan forwards only TCP and UDP.
+- QUIC (HTTP/3) encrypts its server name, so QUIC connections are named from lookups and reverse DNS only.
+- A new block on a domain applies when an app next looks the name up, usually within a minute. Address and server-name blocks apply to the next connection.
+- In "lookups only" mode it misses apps that use their own encrypted DNS (some browsers, with "secure DNS") or connect straight to IP addresses.
+- **Private DNS** (Settings › Network › Private DNS) set to a provider hostname sends lookups around NetScan. Set it to _Off_ or _Automatic_ while monitoring. The dashboard warns you when it detects this. When capturing all connections, the connections themselves are still seen.
 - Android allows one VPN at a time, so turning on another VPN stops NetScan.
 - On Android 9 and older, lookups can't be tied to apps (they show as "Unknown app").
 
@@ -64,16 +89,23 @@ App.tsx                         screens and navigation (a stack, like the demo's
 src/native/NativeNetScan.ts     TurboModule spec (codegen)
 src/native/netscan.ts           typed wrapper over the native module
 src/state/NetScanContext.tsx    polls the native log every 2 s, builds the report
-src/analysis/                   domain lists, rules, per-app report
+src/analysis/                   domain lists, rules, connection rules, per-app report
 src/blocking/                   block categories, presets, rule compiler, decider
-src/screens/                    Welcome, Dashboard, Apps, App detail, Activity, Settings
+src/screens/                    Dashboard, Apps, App detail, Addresses, Address,
+                                Activity, Blocking, Rules, Settings, …
 android/app/src/main/java/com/netscan/
-  NetScanModule.kt              the React Native module: start/stop, events, app info
-  vpn/DnsVpnService.kt          the DNS-only VPN
-  vpn/Packets.kt, DnsMessage.kt IPv4/UDP and DNS parsing
+  NetScanModule.kt              the React Native module: start/stop, logs, app info
+  vpn/DnsVpnService.kt          the VPN: lookups, and hands other packets to the forwarder
+  vpn/Forwarder.kt              user-space TCP/UDP forwarding (capture mode)
+  vpn/IpPacket.kt               IPv4/IPv6, TCP/UDP parsing and building
+  vpn/ServerName.kt             TLS SNI and HTTP Host
+  vpn/Packets.kt, DnsMessage.kt DNS packets
   vpn/EventLog.kt               the lookup log
-  vpn/BlockPolicy.kt            block decisions (rules, lists)
+  vpn/ConnectionLog.kt          the connection log
+  vpn/HostNames.kt              names for addresses: lookups, reverse DNS
+  vpn/BlockPolicy.kt, Cidr.kt   block decisions (domain, address and network rules, lists)
   vpn/BlockStore.kt             saved block settings, blocklist downloads
+  vpn/MonitorOptions.kt         capture mode, reverse DNS
 ```
 
 ## Run it on your phone
@@ -96,7 +128,7 @@ Or install a build from GitHub (below) without a computer attached.
 ## Tests
 
 - `npm test`: JavaScript (rules, report, screens). `npm run test:coverage` fails below 80% coverage (set in `jest.config.js`).
-- `cd android && ./gradlew testDebugUnitTest`: Kotlin unit tests of the packet and DNS parsing.
+- `cd android && ./gradlew testDebugUnitTest`: Kotlin unit tests of packet, DNS and SNI parsing, block decisions, and the forwarder. The forwarder tests play an app on the far side of the VPN: hand-built packets go in, and the forwarder carries them to real servers on localhost and back.
 - CI (GitHub Actions) runs both, plus `tsc` and lint, on every push to main and on pull requests.
 
 The VPN service itself can only be tested on a real device or emulator.
@@ -123,6 +155,6 @@ keytool -genkeypair -v -storetype PKCS12 -keystore netscan-release.keystore \
 
 ## Ideas for later
 
-- Data usage per app (`NetworkStatsManager`), to spot apps uploading a lot in the background.
 - A notification when an app gets its first high-severity flag.
-- Seeing TLS server names (SNI) for apps that skip DNS. This needs full packet forwarding, a much bigger job.
+- Forwarding ping (ICMP) in capture mode.
+- Restarting monitoring by itself after an update or reboot.

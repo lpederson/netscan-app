@@ -194,13 +194,17 @@ describe('rules', () => {
 
     await pressText(app, 'Save rule');
     expect(hasText(app, /Enter a domain/)).toBe(true);
-    await typeInto(app, 'Domain (or * for everything one app looks up)', '*');
+    await typeInto(
+      app,
+      'Domain, address or network (or * for everything one app does)',
+      '*',
+    );
     await pressText(app, 'Save rule');
     expect(hasText(app, /needs an app/)).toBe(true);
 
     await typeInto(
       app,
-      'Domain (or * for everything one app looks up)',
+      'Domain, address or network (or * for everything one app does)',
       'https://Tracker.Example.com/pixel',
     );
     await typeInto(app, 'Note (optional)', 'seen in News');

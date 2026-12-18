@@ -40,6 +40,22 @@ it('reads status, events and apps from the native module', async () => {
   expect(native.getApps).not.toHaveBeenCalled();
 });
 
+it('reads changed connections and saves monitor options', async () => {
+  const flow = { id: 1, seq: 7, uid: 5, ip: '1.2.3.4', end: null };
+  native.__state.connections = [flow as any];
+  expect(await NetScan.getConnections(0)).toEqual({ flows: [flow], seq: 7 });
+  expect(await NetScan.getConnections(7)).toEqual({ flows: [], seq: 7 });
+  native.getConnections.mockResolvedValueOnce('{}');
+  expect(await NetScan.getConnections(3)).toEqual({ flows: [], seq: 3 });
+  await NetScan.setMonitorOptions({ mode: 'dns', reverseDns: false });
+  expect(native.__state.options).toEqual({ mode: 'dns', reverseDns: false });
+  expect(await NetScan.getStatus()).toMatchObject({
+    mode: 'dns',
+    capturing: false,
+    openConnections: 1,
+  });
+});
+
 it('only starts once permission is granted', async () => {
   native.__state.permission = false;
   expect(await NetScan.startMonitoring()).toBe(false);
@@ -72,5 +88,9 @@ describe('without the native module (iOS)', () => {
     expect(await NetScan.getApps([1])).toEqual([]);
     await expect(NetScan.stopMonitoring()).resolves.toBeUndefined();
     await expect(NetScan.clearEvents()).resolves.toBeUndefined();
+    expect(await NetScan.getConnections(4)).toEqual({ flows: [], seq: 4 });
+    await expect(
+      NetScan.setMonitorOptions({ mode: 'all', reverseDns: true }),
+    ).resolves.toBeUndefined();
   });
 });

@@ -7,6 +7,8 @@ import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import ActivityScreen from './src/screens/ActivityScreen';
+import AddressScreen from './src/screens/AddressScreen';
+import AddressesScreen from './src/screens/AddressesScreen';
 import BlockingScreen from './src/screens/BlockingScreen';
 import BlocklistsScreen from './src/screens/BlocklistsScreen';
 import RuleEditorScreen, {
@@ -31,6 +33,8 @@ type Route =
   | { name: 'apps' }
   | { name: 'app'; uid: number }
   | { name: 'activity' }
+  | { name: 'addresses' }
+  | { name: 'address'; ip: string; uid?: number }
   | { name: 'settings' }
   | { name: 'blocking' }
   | { name: 'rules' }
@@ -54,6 +58,10 @@ function App() {
   );
   const openApp = useCallback(
     (uid: number) => push({ name: 'app', uid }),
+    [push],
+  );
+  const openAddress = useCallback(
+    (ip: string, uid?: number) => push({ name: 'address', ip, uid }),
     [push],
   );
 
@@ -85,6 +93,7 @@ function App() {
                 onOpenApps={() => push({ name: 'apps' })}
                 onOpenApp={openApp}
                 onOpenActivity={() => push({ name: 'activity' })}
+                onOpenAddresses={() => push({ name: 'addresses' })}
                 onOpenSettings={() => push({ name: 'settings' })}
               />
             )}
@@ -92,10 +101,33 @@ function App() {
               <AppsScreen onBack={back} onOpenApp={openApp} />
             )}
             {route.name === 'app' && (
-              <AppDetailScreen uid={route.uid} onBack={back} />
+              <AppDetailScreen
+                uid={route.uid}
+                onBack={back}
+                onOpenAddress={openAddress}
+              />
             )}
             {route.name === 'activity' && (
-              <ActivityScreen onBack={back} onOpenApp={openApp} />
+              <ActivityScreen
+                onBack={back}
+                onOpenApp={openApp}
+                onOpenAddress={openAddress}
+              />
+            )}
+            {route.name === 'addresses' && (
+              <AddressesScreen
+                onBack={back}
+                onOpenAddress={ip => openAddress(ip)}
+              />
+            )}
+            {route.name === 'address' && (
+              <AddressScreen
+                key={`${route.ip} ${route.uid}`}
+                ip={route.ip}
+                uid={route.uid}
+                onBack={back}
+                onOpenApp={openApp}
+              />
             )}
             {route.name === 'settings' && <SettingsScreen onBack={back} />}
             {route.name === 'blocking' && (

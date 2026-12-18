@@ -55,7 +55,9 @@ export default function RuleEditorScreen({
   const save = () => {
     const parsed = parsePattern(pattern);
     if (!parsed) {
-      setError('Enter a domain, such as ads.example.com.');
+      setError(
+        'Enter a domain (ads.example.com), an address (203.0.113.7) or a network (203.0.113.0/24).',
+      );
       return;
     }
     if (parsed.pattern === '*' && uid === null) {
@@ -64,7 +66,7 @@ export default function RuleEditorScreen({
     }
     const rule = {
       pattern: parsed.pattern,
-      subdomains: parsed.wildcard || subdomains,
+      subdomains: !parsed.address && (parsed.wildcard || subdomains),
       action,
       uid,
       appLabel: uid === null ? undefined : appLabel(uid),
@@ -97,7 +99,7 @@ export default function RuleEditorScreen({
           />
           <View style={styles.gap} />
           <Field
-            label="Domain (or * for everything one app looks up)"
+            label="Domain, address or network (or * for everything one app does)"
             value={pattern}
             onChangeText={text => {
               setPattern(text);
@@ -106,7 +108,7 @@ export default function RuleEditorScreen({
             placeholder="ads.example.com"
             keyboardType="url"
           />
-          {pattern.trim() !== '*' && (
+          {pattern.trim() !== '*' && !parsePattern(pattern)?.address && (
             <ToggleRow
               label="Include subdomains"
               detail={`Also ${

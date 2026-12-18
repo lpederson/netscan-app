@@ -47,7 +47,13 @@ export type RuleId =
   | 'long-name'
   | 'many-missing-domains'
   | 'sideloaded'
-  | 'unknown-app';
+  | 'unknown-app'
+  | 'direct-ip'
+  | 'unusual-port'
+  | 'plain-http'
+  | 'own-dns'
+  | 'large-upload'
+  | 'lan-scan';
 
 export type Finding = {
   rule: RuleId;

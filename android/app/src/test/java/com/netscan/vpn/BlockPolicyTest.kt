@@ -32,6 +32,38 @@ class BlockPolicyTest {
   }
 
   @Test
+  fun agreesWithTheSharedConnectionCases() {
+    val policy = BlockStore.parseConfig(fixture.getJSONObject("config"), emptyMap())
+    val cases = fixture.getJSONArray("connections")
+    assertTrue(cases.length() > 5)
+    fun strings(a: org.json.JSONArray) = (0 until a.length()).map { a.getString(it) }
+    for (i in 0 until cases.length()) {
+      val c = cases.getJSONObject(i)
+      val decision =
+        policy.decideConnection(
+          c.getString("ip"), strings(c.getJSONArray("sure")), strings(c.getJSONArray("hints")),
+          c.getInt("uid"), strings(c.getJSONArray("packages")), now = 1,
+        )
+      val label = "${c.getString("ip")} $c"
+      if (c.isNull("expect")) {
+        assertNull(label, decision)
+      } else {
+        val expect = c.getJSONObject("expect")
+        assertEquals(label, BlockPolicy.Decision(expect.getBoolean("block"), expect.getString("reason")), decision)
+      }
+    }
+    // Address rules never match a lookup.
+    assertNull(policy.decide("203.0.113.5", 10200, emptyList(), now = 1))
+  }
+
+  @Test
+  fun blocklistsBlockConnectionsBySureNamesOnly() {
+    val policy = BlockPolicy(enabled = true, lists = mapOf("Ads" to setOf("ads.example.net")))
+    assertEquals("Blocklist: Ads", policy.decideConnection("1.1.1.1", listOf("x.ads.example.net"), emptyList(), 1, emptyList(), 0)!!.reason)
+    assertNull(policy.decideConnection("1.1.1.1", emptyList(), listOf("ads.example.net"), 1, emptyList(), 0))
+  }
+
+  @Test
   fun readsTheOtherSettings() {
     val config = JSONObject(fixture.getJSONObject("config").toString())
       .put("response", "null")

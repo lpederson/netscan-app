@@ -11,8 +11,8 @@ import {
 
 import { PRESETS, type PresetId } from '../blocking/categories';
 import { compileConfig } from '../blocking/compile';
-import { decide } from '../blocking/decide';
-import { newRuleId, rulePatternFor } from '../blocking/patterns';
+import { decide, decideConnection } from '../blocking/decide';
+import { newRuleId, parsePattern, rulePatternFor } from '../blocking/patterns';
 import type {
   Blocklist,
   BlockSettings,
@@ -55,10 +55,24 @@ type BlockingState = {
     action: 'block' | 'allow',
     app: { uid: number; label: string } | null,
   ) => void;
+  /** Blocks or allows an address (for one app, or all). */
+  setAddressRule: (
+    ip: string,
+    action: 'block' | 'allow',
+    app: { uid: number; label: string } | null,
+  ) => void;
   /** Cuts an app off (blocks every lookup it makes), or lets it back. */
   setAppQuarantined: (uid: number, label: string, on: boolean) => void;
   isQuarantined: (uid: number) => boolean;
   explain: (domain: string, uid: number, packages: string[]) => Decision | null;
+  /** Why a connection to `ip` (named `names`, sent by the app) would be blocked. */
+  explainConnection: (
+    ip: string,
+    sureNames: string[],
+    hintNames: string[],
+    uid: number,
+    packages: string[],
+  ) => Decision | null;
   addList: (name: string, url: string) => Blocklist;
   setListEnabled: (id: string, on: boolean) => Promise<void>;
   removeList: (id: string) => void;
@@ -216,6 +230,23 @@ export function BlockingProvider({ children }: { children: ReactNode }) {
     [addRule],
   );
 
+  const setAddressRule = useCallback(
+    (
+      ip: string,
+      action: 'block' | 'allow',
+      app: { uid: number; label: string } | null,
+    ) => {
+      addRule({
+        pattern: parsePattern(ip)?.pattern ?? ip,
+        subdomains: false,
+        action,
+        uid: app?.uid ?? null,
+        appLabel: app?.label,
+      });
+    },
+    [addRule],
+  );
+
   const setAppQuarantined = useCallback(
     (uid: number, label: string, on: boolean) => {
       const existing = quarantineRule(latest.current.rules, uid);
@@ -247,6 +278,25 @@ export function BlockingProvider({ children }: { children: ReactNode }) {
       decide(
         { ...config, enabled: true, pausedUntil: 0 },
         domain,
+        uid,
+        packages,
+      ),
+    [config],
+  );
+
+  const explainConnection = useCallback(
+    (
+      ip: string,
+      sureNames: string[],
+      hintNames: string[],
+      uid: number,
+      packages: string[],
+    ) =>
+      decideConnection(
+        { ...config, enabled: true, pausedUntil: 0 },
+        ip,
+        sureNames,
+        hintNames,
         uid,
         packages,
       ),
@@ -373,9 +423,11 @@ export function BlockingProvider({ children }: { children: ReactNode }) {
       updateRule,
       removeRule,
       setDomainRule,
+      setAddressRule,
       setAppQuarantined,
       isQuarantined,
       explain,
+      explainConnection,
       addList,
       setListEnabled,
       removeList,
@@ -397,9 +449,11 @@ export function BlockingProvider({ children }: { children: ReactNode }) {
       updateRule,
       removeRule,
       setDomainRule,
+      setAddressRule,
       setAppQuarantined,
       isQuarantined,
       explain,
+      explainConnection,
       addList,
       setListEnabled,
       removeList,

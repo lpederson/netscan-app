@@ -13,17 +13,27 @@ import { AppState } from 'react-native';
 import { buildReport, type Report } from '../analysis/report';
 import { registrableDomain } from '../analysis/domains';
 import * as NetScan from '../native/netscan';
-import type { AppInfo, LookupEvent, MonitorStatus } from '../native/netscan';
+import type {
+  AppInfo,
+  Connection,
+  LookupEvent,
+  MonitorOptions,
+  MonitorStatus,
+} from '../native/netscan';
 import { loadTrustedSites, saveTrustedSites } from '../storage/trustedSites';
 
 /** How often to fetch new lookups while the app is open. */
 export const POLL_MS = 2000;
 /** The most lookups kept in memory (the phone keeps the same number). */
 const MAX_EVENTS = 20_000;
+/** The most connections kept in memory (as on the phone). */
+const MAX_CONNECTIONS = 5_000;
 
 type NetScanState = {
   status: MonitorStatus | null;
   events: LookupEvent[];
+  /** Oldest first. */
+  connections: Connection[];
   report: Report;
   trustedSites: ReadonlySet<string>;
   /** Error from the last start or stop, for the user. */
@@ -34,6 +44,8 @@ type NetScanState = {
   clearHistory: () => Promise<void>;
   setTrusted: (domain: string, trusted: boolean) => Promise<void>;
   refresh: () => Promise<void>;
+  /** Saves the options; a running monitor restarts if the mode changed. */
+  setOptions: (options: MonitorOptions) => Promise<void>;
 };
 
 const NetScanContext = createContext<NetScanState | null>(null);
@@ -45,6 +57,7 @@ function messageOf(error: unknown): string {
 export function NetScanProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<MonitorStatus | null>(null);
   const [events, setEvents] = useState<LookupEvent[]>([]);
+  const [connections, setConnections] = useState<Connection[]>([]);
   const [apps, setApps] = useState<ReadonlyMap<number, AppInfo>>(new Map());
   const [trustedSites, setTrustedSites] = useState<ReadonlySet<string>>(
     new Set(),
@@ -53,6 +66,8 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
 
   const lastId = useRef(0);
+  const lastSeq = useRef(0);
+  const connectionsById = useRef(new Map<number, Connection>());
   const knownUids = useRef(new Set<number>());
   const polling = useRef(false);
 
@@ -73,11 +88,35 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
         fresh.push(...page);
         lastId.current = page[page.length - 1].id;
       }
+      // Connections that are new or changed (bytes, names, closing).
+      const changed: Connection[] = [];
+      for (;;) {
+        const page = await NetScan.getConnections(lastSeq.current);
+        if (page.flows.length === 0) {
+          break;
+        }
+        changed.push(...page.flows);
+        lastSeq.current = page.seq;
+      }
+      if (changed.length > 0) {
+        const byId = connectionsById.current;
+        changed.forEach(c => byId.set(c.id, c));
+        const all = [...byId.values()].sort((a, b) => a.id - b.id);
+        for (const old of all.slice(
+          0,
+          Math.max(0, all.length - MAX_CONNECTIONS),
+        )) {
+          byId.delete(old.id);
+        }
+        setConnections(all.slice(-MAX_CONNECTIONS));
+      }
       if (fresh.length > 0) {
         setEvents(old => [...old, ...fresh].slice(-MAX_EVENTS));
-        const newUids = [...new Set(fresh.map(e => e.uid))].filter(
-          uid => !knownUids.current.has(uid),
-        );
+      }
+      if (fresh.length > 0 || changed.length > 0) {
+        const newUids = [
+          ...new Set([...fresh, ...changed].map(e => e.uid)),
+        ].filter(uid => !knownUids.current.has(uid));
         if (newUids.length > 0) {
           newUids.forEach(uid => knownUids.current.add(uid));
           const infos = await NetScan.getApps(newUids);
@@ -147,7 +186,7 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
       run(async () => {
         if (!(await NetScan.startMonitoring())) {
           throw new Error(
-            'NetScan needs permission to set up its local VPN to see lookups.',
+            'NetScan needs permission to set up its local VPN to see your apps’ traffic.',
           );
         }
       }),
@@ -161,6 +200,13 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
       run(async () => {
         await NetScan.clearEvents();
         setEvents([]);
+        const byId = connectionsById.current;
+        for (const [id, c] of byId) {
+          if (c.end !== null) {
+            byId.delete(id);
+          }
+        }
+        setConnections([...byId.values()]);
       }),
     [run],
   );
@@ -180,15 +226,21 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
     [trustedSites],
   );
 
+  const setOptions = useCallback(
+    (options: MonitorOptions) => run(() => NetScan.setMonitorOptions(options)),
+    [run],
+  );
+
   const report = useMemo(
-    () => buildReport(events, apps, trustedSites),
-    [events, apps, trustedSites],
+    () => buildReport(events, apps, trustedSites, connections),
+    [events, apps, trustedSites, connections],
   );
 
   const value = useMemo(
     () => ({
       status,
       events,
+      connections,
       report,
       trustedSites,
       error,
@@ -198,10 +250,12 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
       clearHistory,
       setTrusted,
       refresh,
+      setOptions,
     }),
     [
       status,
       events,
+      connections,
       report,
       trustedSites,
       error,
@@ -211,6 +265,7 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
       clearHistory,
       setTrusted,
       refresh,
+      setOptions,
     ],
   );
 

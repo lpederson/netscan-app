@@ -16,7 +16,18 @@ export interface Spec extends TurboModule {
   getEvents(afterId: number, limit: number): Promise<string>;
   /** JSON: an AppInfo per uid. */
   getApps(uids: Array<number>): Promise<string>;
+  /** Clears the history: lookups and finished connections. */
   clearEvents(): Promise<void>;
+  /**
+   * JSON: {flows: Connection[], seq} with the connections that changed
+   * after `afterSeq` (up to `limit`), and the last one's seq.
+   */
+  getConnections(afterSeq: number, limit: number): Promise<string>;
+  /**
+   * JSON in: MonitorOptions. Saved; a running monitor restarts if the mode
+   * changed.
+   */
+  setMonitorOptions(json: string): Promise<void>;
   /** Applies and saves compiled blocking settings (src/blocking/compile.ts). */
   setBlockConfig(json: string): Promise<void>;
   /**

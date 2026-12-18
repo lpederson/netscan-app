@@ -9,7 +9,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button, Card, Header, SectionTitle } from '../components/ui';
+import {
+  Button,
+  Card,
+  Header,
+  SectionTitle,
+  Segmented,
+  ToggleRow,
+} from '../components/ui';
 import { useNetScan } from '../state/NetScanContext';
 import {
   applyThemePreference,
@@ -26,16 +33,21 @@ const OPTIONS: { value: ThemePreference; label: string }[] = [
 ];
 
 const LIMITS = [
-  'NetScan sees the names apps look up, not what they send. It shows who an app talks to, not what it says.',
-  'Apps that use their own encrypted DNS (some browsers) or connect straight to an IP address are not seen.',
-  'With Private DNS set to a provider hostname in Android settings, lookups bypass NetScan.',
+  'NetScan sees who apps talk to and how much they send, never what they say: encrypted traffic stays encrypted.',
+  'Capturing all connections, NetScan sees every TCP and UDP connection, with the server name apps send at the start. Ping (ICMP) does not get through while it runs.',
+  'Names for QUIC (HTTP/3) connections come from the lookup that gave the address, not from the connection itself.',
+  'In “lookups only” mode, apps that use their own encrypted DNS (some browsers) or connect straight to an IP address are not seen.',
+  'With Private DNS set to a provider hostname in Android settings, lookups bypass NetScan (connections are still seen when capturing all).',
   'Only one VPN can run at a time: NetScan stops if you turn on another VPN.',
   'A flag is a reason to look closer, not proof of malware. Trackers in particular are in most free apps.',
 ];
 
 export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   const colors = useColors();
-  const { trustedSites, setTrusted, clearHistory, report } = useNetScan();
+  const { trustedSites, setTrusted, clearHistory, report, status, setOptions } =
+    useNetScan();
+  const mode = status?.mode ?? 'all';
+  const reverseDns = status?.reverseDns ?? true;
   const [preference, setPreference] = useState<ThemePreference | null>(null);
 
   useEffect(() => {
@@ -55,7 +67,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   const confirmClear = () =>
     Alert.alert(
       'Clear history?',
-      `Deletes all ${report.totalLookups.toLocaleString()} recorded lookups from this phone.`,
+      `Deletes all ${report.totalLookups.toLocaleString()} recorded lookups and ${report.totalConnections.toLocaleString()} connections from this phone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Clear', style: 'destructive', onPress: () => clearHistory() },
@@ -66,6 +78,31 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
     <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={styles.content}>
         <Header title="Settings" onBack={onBack} />
+
+        <SectionTitle>Monitoring</SectionTitle>
+        <Card>
+          <Segmented
+            label="Record"
+            options={[
+              { value: 'all', label: 'All connections' },
+              { value: 'dns', label: 'Lookups only' },
+            ]}
+            value={mode}
+            onChange={value => setOptions({ mode: value, reverseDns })}
+          />
+          <Text style={[styles.note, styles.modeNote, { color: colors.muted }]}>
+            {mode === 'all'
+              ? 'All traffic goes through NetScan on the phone, so it sees every connection: the address, the server name, and how much data goes each way. Uses a little more battery.'
+              : 'Only lookups go through NetScan. Lighter, but connections straight to an address, and their data, are not seen.'}
+            {status?.running ? ' Changing this restarts monitoring.' : ''}
+          </Text>
+          <ToggleRow
+            label="Look up names of addresses"
+            detail="Ask DNS for the reverse name (PTR) of each address, for those no lookup named. The phone’s DNS server sees which addresses it asks about."
+            value={reverseDns}
+            onChange={on => setOptions({ mode, reverseDns: on })}
+          />
+        </Card>
 
         <SectionTitle>Appearance</SectionTitle>
         <Card>
@@ -119,7 +156,8 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
         <SectionTitle>History</SectionTitle>
         <Card>
           <Text style={[styles.note, { color: colors.muted }]}>
-            The latest 20,000 lookups are kept on this phone only.
+            The latest 20,000 lookups and 5,000 connections are kept on this
+            phone only.
           </Text>
           <Button kind="danger" label="Clear history" onPress={confirmClear} />
         </Card>
@@ -148,5 +186,6 @@ const styles = StyleSheet.create({
   },
   optionText: { fontSize: 16 },
   note: { marginBottom: 12, fontSize: 14 },
+  modeNote: { marginTop: 10, marginBottom: 4, lineHeight: 19 },
   limit: { marginBottom: 8, fontSize: 14, lineHeight: 20 },
 });

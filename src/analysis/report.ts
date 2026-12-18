@@ -1,5 +1,10 @@
-import type { AppInfo, LookupEvent } from '../native/netscan';
+import type { AppInfo, Connection, LookupEvent } from '../native/netscan';
 import { RCODE_NXDOMAIN } from '../native/netscan';
+import {
+  buildAddressReports,
+  judgeAppConnections,
+  type AddressReport,
+} from './connections';
 import { normalize, registrableDomain } from './domains';
 import {
   classifyDomain,
@@ -45,7 +50,14 @@ export type AppReport = {
   /** Ranks apps of the same severity. */
   score: number;
   flaggedDomains: number;
+  /** Lookups and connections NetScan blocked. */
   blocked: number;
+  /** Sorted like domains: most severe first, then most data. */
+  addresses: AddressReport[];
+  connections: number;
+  bytesOut: number;
+  bytesIn: number;
+  flaggedAddresses: number;
 };
 
 export type Report = {
@@ -54,6 +66,12 @@ export type Report = {
   flaggedApps: number;
   flaggedDomains: number;
   totalBlocked: number;
+  /** Every address, across apps. */
+  addresses: AddressReport[];
+  totalConnections: number;
+  bytesOut: number;
+  bytesIn: number;
+  flaggedAddresses: number;
 };
 
 /** Package names of app stores whose apps are reviewed before release. */
@@ -87,6 +105,16 @@ function compareDomains(a: DomainReport, b: DomainReport): number {
   return rank(b) - rank(a) || b.lookups - a.lookups;
 }
 
+export function compareAddresses(a: AddressReport, b: AddressReport): number {
+  const rank = (r: AddressReport) =>
+    r.trusted || !r.severity ? 0 : SEVERITY_RANK[r.severity];
+  return (
+    rank(b) - rank(a) ||
+    b.bytesIn + b.bytesOut - (a.bytesIn + a.bytesOut) ||
+    b.lastSeen - a.lastSeen
+  );
+}
+
 function compareApps(a: AppReport, b: AppReport): number {
   const rank = (r: AppReport) => (r.severity ? SEVERITY_RANK[r.severity] : 0);
   return rank(b) - rank(a) || b.score - a.score || b.lookups - a.lookups;
@@ -103,14 +131,25 @@ function addUnique(list: string[], values: string[], max = Infinity) {
   }
 }
 
-/** Groups lookups by app and domain, and judges each. */
+/**
+ * Groups lookups by app and domain, and connections by app and address,
+ * and judges each.
+ */
 export function buildReport(
   events: LookupEvent[],
   apps: ReadonlyMap<number, AppInfo>,
   trustedSites: ReadonlySet<string> = new Set(),
+  connections: Connection[] = [],
 ): Report {
   const byApp = new Map<number, Map<string, DomainReport>>();
+  const eventsByApp = new Map<number, LookupEvent[]>();
   for (const event of events) {
+    const list = eventsByApp.get(event.uid);
+    if (list) {
+      list.push(event);
+    } else {
+      eventsByApp.set(event.uid, [event]);
+    }
     let domains = byApp.get(event.uid);
     if (!domains) {
       domains = new Map();
@@ -154,9 +193,35 @@ export function buildReport(
     addUnique(report.cnames, event.cnames ?? []);
   }
 
+  const packagesOf = (uid: number) => apps.get(uid)?.packages ?? [];
+  const lookedUp = (uid: number, domain: string) =>
+    !!byApp.get(uid)?.has(normalize(domain));
+  const perApp = buildAddressReports(
+    connections,
+    packagesOf,
+    trustedSites,
+    lookedUp,
+    true,
+  );
+  const addressesByApp = new Map<number, AddressReport[]>();
+  for (const address of perApp.values()) {
+    const uid = address.uids[0];
+    const list = addressesByApp.get(uid);
+    if (list) {
+      list.push(address);
+    } else {
+      addressesByApp.set(uid, [address]);
+    }
+    if (!byApp.has(uid)) {
+      byApp.set(uid, new Map()); // an app seen only by its connections
+    }
+  }
+
   const appReports: AppReport[] = [];
   for (const [uid, domainMap] of byApp) {
     const info = apps.get(uid) ?? null;
+    const addresses = (addressesByApp.get(uid) ?? []).sort(compareAddresses);
+    const countedAddresses = addresses.filter(a => !a.trusted && a.severity);
     const packages = info?.packages ?? [];
     const domains = [...domainMap.values()];
     for (const d of domains) {
@@ -181,8 +246,13 @@ export function buildReport(
       });
     }
 
+    findings.push(
+      ...judgeAppConnections(addresses, eventsByApp.get(uid) ?? []),
+    );
+
     let severity = maxSeverity([
       ...counted.map(d => d.severity),
+      ...countedAddresses.map(a => a.severity),
       ...findings.map(f => f.severity),
     ]);
 
@@ -205,12 +275,13 @@ export function buildReport(
         severity: 'low',
         title: 'App could not be identified',
         detail:
-          'Android did not say which app made these lookups (Android 9 and older never does).',
+          'Android did not say which app made these lookups or connections (Android 9 and older never does).',
       });
     }
 
     const score =
       counted.reduce((sum, d) => sum + WEIGHT[d.severity!], 0) +
+      countedAddresses.reduce((sum, a) => sum + WEIGHT[a.severity!], 0) +
       findings.reduce((sum, f) => sum + WEIGHT[f.severity], 0);
 
     appReports.push({
@@ -218,21 +289,48 @@ export function buildReport(
       label: info?.label ?? (uid < 0 ? 'Unknown app' : `App ${uid}`),
       info,
       lookups: domains.reduce((sum, d) => sum + d.lookups, 0),
-      lastSeen: Math.max(...domains.map(d => d.lastSeen)),
+      lastSeen: Math.max(
+        ...domains.map(d => d.lastSeen),
+        ...addresses.map(a => a.lastSeen),
+      ),
       domains,
       findings,
       severity,
       score,
       flaggedDomains: counted.length,
-      blocked: domains.reduce((sum, d) => sum + d.blocked, 0),
+      blocked:
+        domains.reduce((sum, d) => sum + d.blocked, 0) +
+        addresses.reduce((sum, a) => sum + a.blocked, 0),
+      addresses,
+      connections: addresses.reduce((sum, a) => sum + a.connections, 0),
+      bytesOut: addresses.reduce((sum, a) => sum + a.bytesOut, 0),
+      bytesIn: addresses.reduce((sum, a) => sum + a.bytesIn, 0),
+      flaggedAddresses: countedAddresses.length,
     });
   }
+
+  const allAddresses = [
+    ...buildAddressReports(
+      connections,
+      packagesOf,
+      trustedSites,
+      lookedUp,
+      false,
+    ).values(),
+  ].sort(compareAddresses);
 
   appReports.sort(compareApps);
   return {
     apps: appReports,
     totalLookups: events.length,
-    totalBlocked: events.filter(e => e.blocked).length,
+    totalBlocked:
+      events.filter(e => e.blocked).length +
+      connections.filter(c => c.blocked).length,
+    addresses: allAddresses,
+    totalConnections: connections.length,
+    bytesOut: connections.reduce((sum, c) => sum + c.bytesOut, 0),
+    bytesIn: connections.reduce((sum, c) => sum + c.bytesIn, 0),
+    flaggedAddresses: allAddresses.filter(a => !a.trusted && a.severity).length,
     flaggedApps: appReports.filter(a => a.severity).length,
     flaggedDomains: new Set(
       appReports.flatMap(a =>

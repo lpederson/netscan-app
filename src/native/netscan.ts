@@ -18,6 +18,41 @@ export type LookupEvent = {
   cnames: string[];
   /** Why NetScan blocked it; null (or missing, before blocking) if it went ahead. */
   blocked?: string | null;
+  /** The DNS server the app sent it to, when it chose its own. */
+  server?: string;
+};
+
+/** One connection (TCP) or exchange of datagrams (UDP), when capturing all traffic. */
+export type Connection = {
+  id: number;
+  /** Bumped on every change: bytes, names, closing. */
+  seq: number;
+  time: number;
+  /** When it closed; null while open. */
+  end: number | null;
+  uid: number;
+  protocol: 'tcp' | 'udp';
+  ip: string;
+  port: number;
+  bytesOut: number;
+  bytesIn: number;
+  /** The server name the app sent (TLS SNI or HTTP Host). */
+  sni: string | null;
+  /** The name the app looked up that gave this address. */
+  lookup: string | null;
+  /** The address's reverse-DNS name. */
+  ptr: string | null;
+  blocked: string | null;
+  error: string | null;
+};
+
+export type MonitorMode = 'all' | 'dns';
+
+export type MonitorOptions = {
+  /** "all": every connection goes through NetScan; "dns": only lookups. */
+  mode: MonitorMode;
+  /** Look up the reverse-DNS names of addresses. */
+  reverseDns: boolean;
 };
 
 export type AppInfo = {
@@ -38,6 +73,12 @@ export type MonitorStatus = {
   /** Private DNS is set to a provider hostname, which bypasses the monitor. */
   privateDnsStrict: boolean;
   sdk: number;
+  /** The chosen mode (applies from the next start). */
+  mode: MonitorMode;
+  /** Running and capturing all connections. */
+  capturing: boolean;
+  reverseDns: boolean;
+  openConnections: number;
 };
 
 export const RCODE_NXDOMAIN = 3;
@@ -51,6 +92,10 @@ const UNAVAILABLE: MonitorStatus = {
   upstream: [],
   privateDnsStrict: false,
   sdk: 0,
+  mode: 'all',
+  capturing: false,
+  reverseDns: true,
+  openConnections: 0,
 };
 
 function parseArray<T>(json: string): T[] {
@@ -101,6 +146,28 @@ export async function getApps(uids: number[]): Promise<AppInfo[]> {
   return parseArray<AppInfo>(await NativeNetScan.getApps(uids));
 }
 
+/** Connections that changed after `afterSeq`, and the seq to ask after next. */
+export async function getConnections(
+  afterSeq: number,
+  limit = 2000,
+): Promise<{ flows: Connection[]; seq: number }> {
+  if (!NativeNetScan) {
+    return { flows: [], seq: afterSeq };
+  }
+  const raw = JSON.parse(await NativeNetScan.getConnections(afterSeq, limit));
+  return {
+    flows: Array.isArray(raw?.flows) ? raw.flows : [],
+    seq: typeof raw?.seq === 'number' ? raw.seq : afterSeq,
+  };
+}
+
+export async function setMonitorOptions(
+  options: MonitorOptions,
+): Promise<void> {
+  await NativeNetScan?.setMonitorOptions(JSON.stringify(options));
+}
+
+/** Clears lookups and finished connections. */
 export async function clearEvents(): Promise<void> {
   await NativeNetScan?.clearEvents();
 }

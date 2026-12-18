@@ -2,9 +2,14 @@ import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { isSideloaded, type DomainReport } from '../analysis/report';
+import {
+  isSideloaded,
+  type AppReport,
+  type DomainReport,
+} from '../analysis/report';
 import { rulePatternFor } from '../blocking/patterns';
-import type { Finding } from '../analysis/rules';
+import AddressRow from '../components/AddressRow';
+import FindingText from '../components/FindingText';
 import {
   Button,
   Card,
@@ -14,7 +19,7 @@ import {
   Tag,
   ToggleRow,
 } from '../components/ui';
-import { plural, timeAgo } from '../format';
+import { formatTraffic, plural, timeAgo } from '../format';
 import type { AppInfo } from '../native/netscan';
 import { useBlocking } from '../state/BlockingContext';
 import { useNetScan } from '../state/NetScanContext';
@@ -39,25 +44,6 @@ export function installSource(info: AppInfo | null): string {
     return info.installer ? `Sideloaded (by ${info.installer})` : 'Sideloaded';
   }
   return 'Built into the phone';
-}
-
-function FindingText({ finding }: { finding: Finding }) {
-  const colors = useColors();
-  return (
-    <View style={styles.finding}>
-      <Text
-        style={[
-          styles.findingTitle,
-          { color: colors.severity[finding.severity] },
-        ]}
-      >
-        {finding.title}
-      </Text>
-      <Text style={[styles.findingDetail, { color: colors.text }]}>
-        {finding.detail}
-      </Text>
-    </View>
-  );
 }
 
 type AppRef = { uid: number; label: string; packages: string[] };
@@ -208,12 +194,37 @@ function DomainRow({ domain, app }: { domain: DomainReport; app: AppRef }) {
   );
 }
 
+/** "2 of 30 domains, 1 of 12 addresses flagged". */
+function flaggedSummary(app: AppReport): string {
+  const parts = [];
+  if (app.flaggedDomains > 0 || app.addresses.length === 0) {
+    parts.push(
+      `${app.flaggedDomains} of ${plural(app.domains.length, 'domain')}`,
+    );
+  }
+  if (app.flaggedAddresses > 0 || app.domains.length === 0) {
+    parts.push(
+      `${app.flaggedAddresses} of ${plural(
+        app.addresses.length,
+        'address',
+        'addresses',
+      )}`,
+    );
+  }
+  return app.severity ? `${parts.join(', ')} flagged` : 'Nothing flagged';
+}
+
+/** Addresses shown in the app's summary; the most notable first. */
+const TOP_ADDRESSES = 15;
+
 export default function AppDetailScreen({
   uid,
   onBack,
+  onOpenAddress,
 }: {
   uid: number;
   onBack: () => void;
+  onOpenAddress: (ip: string, uid: number) => void;
 }) {
   const colors = useColors();
   const { report } = useNetScan();
@@ -249,7 +260,7 @@ export default function AppDetailScreen({
         <View style={styles.content}>
           <Header title="App" onBack={onBack} />
           <Text style={{ color: colors.muted }}>
-            No lookups recorded for this app.
+            Nothing recorded for this app.
           </Text>
         </View>
       </SafeAreaView>
@@ -268,12 +279,7 @@ export default function AppDetailScreen({
             <Card>
               <View style={styles.row}>
                 <Text style={[styles.summary, { color: colors.text }]}>
-                  {app.severity
-                    ? `${app.flaggedDomains} of ${plural(
-                        app.domains.length,
-                        'domain',
-                      )} flagged`
-                    : `${plural(app.domains.length, 'domain')}, none flagged`}
+                  {flaggedSummary(app)}
                 </Text>
                 <SeverityBadge severity={app.severity} />
               </View>
@@ -286,7 +292,14 @@ export default function AppDetailScreen({
                 Installed from: {installSource(app.info)}
               </Text>
               <Text style={[styles.detailLine, { color: colors.muted }]}>
-                {plural(app.lookups, 'lookup')}, last {timeAgo(app.lastSeen)}
+                {plural(app.lookups, 'lookup')}
+                {app.connections > 0
+                  ? `, ${plural(
+                      app.connections,
+                      'connection',
+                    )} (${formatTraffic(app.bytesOut, app.bytesIn)})`
+                  : ''}
+                , last {timeAgo(app.lastSeen)}
               </Text>
               {app.findings.map(f => (
                 <FindingText key={f.rule} finding={f} />
@@ -298,7 +311,7 @@ export default function AppDetailScreen({
                 <Card>
                   <ToggleRow
                     label="Cut off this app"
-                    detail="Block every lookup it makes. Most of its internet stops working; your allow rules for it still apply."
+                    detail="Block every lookup and connection it makes. Its internet stops working; your allow rules for it still apply."
                     value={blocking.isQuarantined(app.uid)}
                     onChange={on =>
                       blocking.setAppQuarantined(app.uid, app.label, on)
@@ -321,14 +334,29 @@ export default function AppDetailScreen({
                     {app.blocked > 0
                       ? `${plural(
                           app.blocked,
-                          'lookup',
+                          'lookup or connection',
+                          'lookups and connections',
                         )} by this app blocked so far.`
-                      : 'Nothing blocked for this app yet. Open a domain below to block it.'}
+                      : 'Nothing blocked for this app yet. Open a domain or address below to block it.'}
                   </Text>
                 </Card>
               </>
             )}
-            <SectionTitle>Domains</SectionTitle>
+            {app.addresses.length > 0 && (
+              <>
+                <SectionTitle>
+                  {`Addresses (${app.addresses.length})`}
+                </SectionTitle>
+                {app.addresses.slice(0, TOP_ADDRESSES).map(a => (
+                  <AddressRow
+                    key={a.ip}
+                    address={a}
+                    onPress={() => onOpenAddress(a.ip, app.uid)}
+                  />
+                ))}
+              </>
+            )}
+            <SectionTitle>{`Domains (${app.domains.length})`}</SectionTitle>
           </>
         }
         renderItem={({ item }) => <DomainRow domain={item} app={appRef} />}
@@ -346,9 +374,6 @@ const styles = StyleSheet.create({
   trusted: { fontSize: 12, fontWeight: '700' },
   meta: { marginTop: 4, fontSize: 13 },
   more: { marginTop: 8 },
-  finding: { marginTop: 10 },
-  findingTitle: { fontSize: 14, fontWeight: '700' },
-  findingDetail: { marginTop: 2, fontSize: 14, lineHeight: 19 },
   detailLine: { marginTop: 6, fontSize: 13 },
   blockBox: { marginTop: 10 },
   blockState: { fontSize: 14, fontWeight: '600' },

@@ -1,3 +1,4 @@
+import { parseNetwork } from '../analysis/addresses';
 import { lookupSuffix, normalize } from '../analysis/domains';
 import {
   DYNAMIC_DNS,
@@ -14,17 +15,27 @@ import {
 const DOMAIN =
   /^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9_]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
+/** "1.2.3.4", "10.0.0.0/8", "2001:db8::/32": a rule for addresses. */
+export function isAddressPattern(pattern: string): boolean {
+  return parseNetwork(pattern) !== null;
+}
+
 /**
  * Reads what the user typed as a rule pattern: "example.com",
  * "*.example.com" (subdomains only implied), "https://example.com/path" (the
- * host is used) or "*" (everything). Null if it isn't a domain.
+ * host is used), an address or network ("1.2.3.4", "10.0.0.0/8") or "*"
+ * (everything). Null if it is none of those.
  */
 export function parsePattern(
   input: string,
-): { pattern: string; wildcard: boolean } | null {
+): { pattern: string; wildcard: boolean; address?: boolean } | null {
   let text = input.trim().toLowerCase();
   if (text === '*') {
     return { pattern: '*', wildcard: true };
+  }
+  const network = parseNetwork(text.replace(/^\[|\]$/g, ''));
+  if (network) {
+    return { pattern: network.text, wildcard: false, address: true };
   }
   text = text.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[/?#:].*$/, '');
   const wildcard = text.startsWith('*.');

@@ -21,6 +21,9 @@ jest.mock('./src/native/NativeNetScan', () => {
     lastError: null,
     blockConfig: null,
     listDownloads: {},
+    // Connections; each needs a seq (the fake returns those above afterSeq).
+    connections: [],
+    options: { mode: 'all', reverseDns: true },
   });
   const state = initial();
   const fake = {
@@ -41,6 +44,10 @@ jest.mock('./src/native/NativeNetScan', () => {
         upstream: ['192.168.1.1'],
         privateDnsStrict: state.privateDnsStrict,
         sdk: 35,
+        mode: state.options.mode,
+        capturing: state.running && state.options.mode === 'all',
+        reverseDns: state.options.reverseDns,
+        openConnections: state.connections.filter(c => c.end === null).length,
       }),
     ),
     getEvents: jest.fn(async (afterId, limit) =>
@@ -53,6 +60,20 @@ jest.mock('./src/native/NativeNetScan', () => {
     ),
     clearEvents: jest.fn(async () => {
       state.events = [];
+      state.connections = state.connections.filter(c => c.end === null);
+    }),
+    getConnections: jest.fn(async (afterSeq, limit) => {
+      const flows = state.connections
+        .filter(c => c.seq > afterSeq)
+        .sort((a, b) => a.seq - b.seq)
+        .slice(0, limit);
+      return JSON.stringify({
+        flows,
+        seq: flows.length ? flows[flows.length - 1].seq : afterSeq,
+      });
+    }),
+    setMonitorOptions: jest.fn(async json => {
+      state.options = JSON.parse(json);
     }),
     setBlockConfig: jest.fn(async json => {
       state.blockConfig = JSON.parse(json);

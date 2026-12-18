@@ -2,7 +2,11 @@ import { Text } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 import App from '../../App';
-import type { AppInfo, LookupEvent } from '../../src/native/netscan';
+import type {
+  AppInfo,
+  Connection,
+  LookupEvent,
+} from '../../src/native/netscan';
 
 export type Renderer = ReactTestRenderer.ReactTestRenderer;
 
@@ -17,6 +21,8 @@ export const native = require('../../src/native/NativeNetScan').default as {
     lastError: string | null;
     blockConfig: any;
     listDownloads: Record<string, { count?: number; error?: string }>;
+    connections: Connection[];
+    options: { mode: 'all' | 'dns'; reverseDns: boolean };
   };
   __reset: () => void;
   [method: string]: any;
@@ -105,6 +111,39 @@ export function lookup(
     cnames: [],
     ...more,
   };
+}
+
+let seq = 1;
+/** A finished connection (pass `end: null` for an open one). */
+export function connection(
+  uid: number,
+  ip: string,
+  more: Partial<Connection> = {},
+): Connection {
+  const n = seq++;
+  return {
+    id: n,
+    seq: n,
+    time: Date.now(),
+    end: Date.now(),
+    uid,
+    protocol: 'tcp',
+    ip,
+    port: 443,
+    bytesOut: 1000,
+    bytesIn: 20_000,
+    sni: null,
+    lookup: null,
+    ptr: null,
+    blocked: null,
+    error: null,
+    ...more,
+  };
+}
+
+/** A new version of `c` (as when its bytes change): a higher seq. */
+export function changed(c: Connection, more: Partial<Connection>): Connection {
+  return { ...c, ...more, seq: seq++ };
 }
 
 export function appInfo(

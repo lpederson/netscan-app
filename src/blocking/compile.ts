@@ -1,3 +1,4 @@
+import { parseNetwork } from '../analysis/addresses';
 import { CATEGORIES } from './categories';
 import type { BlockSettings, NativeConfig, NativeRule } from './types';
 
@@ -14,10 +15,17 @@ export const PRIORITY = {
   userOneApp: 3000,
 } as const;
 
-/** More labels, and an exact match, beat a broader pattern. "*" is broadest. */
+/**
+ * More labels, and an exact match, beat a broader pattern. "*" is broadest.
+ * For an address or network, a longer prefix is more specific.
+ */
 export function specificity(pattern: string, subdomains: boolean): number {
   if (pattern === '*') {
     return 0;
+  }
+  const network = parseNetwork(pattern);
+  if (network) {
+    return 1 + network.prefix;
   }
   return pattern.split('.').length * 10 + (subdomains ? 0 : 5);
 }
@@ -73,7 +81,7 @@ export function compileConfig(
         rule.pattern === '*'
           ? `Your rule: everything${who}`
           : `Your rule: ${rule.action === 'allow' ? 'allow' : 'block'} ${
-              rule.subdomains ? '' : 'only '
+              rule.subdomains || parseNetwork(rule.pattern) ? '' : 'only '
             }${rule.pattern}${who}`,
       ruleId: rule.id,
     });

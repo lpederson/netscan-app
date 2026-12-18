@@ -29,11 +29,15 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * A VPN that carries only DNS. The VPN tells Android to use [DNS_ADDRESS] as
- * the DNS server and routes only that address into the tunnel, so every app's
- * lookups arrive here while all its other traffic goes out as usual. Each
- * lookup is recorded with the app that made it, then sent on to the DNS
- * server of the real network, and the answer is passed back.
+ * The monitor: a VPN on the phone itself. The VPN tells Android to use
+ * [DNS_ADDRESS] as the DNS server, so every app's lookups arrive here; each
+ * is recorded with the app that made it (and blocked or sent on to the DNS
+ * server of the real network).
+ *
+ * In "all connections" mode ([MonitorOptions.captureAll]) every other packet
+ * comes through the VPN too, and [Forwarder] carries the connections while
+ * recording them. In "lookups only" mode only the DNS address is routed into
+ * the VPN, and all other traffic goes out as usual.
  */
 class DnsVpnService : VpnService() {
   private var tunnel: ParcelFileDescriptor? = null
@@ -43,11 +47,19 @@ class DnsVpnService : VpnService() {
   private var upstreamCache: List<InetAddress> = emptyList()
   private var upstreamCheckedAt = 0L
   private val packagesByUid = ConcurrentHashMap<Int, List<String>>()
+  private var forwarder: Forwarder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (intent?.action == ACTION_STOP) {
       shutDown()
       return START_NOT_STICKY
+    }
+    if (intent?.action == ACTION_RESTART) {
+      if (tunnel != null) {
+        closeTunnel()
+        startUp()
+      }
+      return START_STICKY
     }
     if (tunnel == null) startUp()
     return START_STICKY
@@ -66,25 +78,37 @@ class DnsVpnService : VpnService() {
 
   private fun startUp() {
     EventLog.init(this)
+    ConnectionLog.init(this)
     BlockStore.init(this)
-    showNotification()
+    MonitorOptions.load(this)
+    val captureAll = MonitorOptions.captureAll
+    showNotification(captureAll)
     val pfd =
       try {
-        Builder()
-          .setSession("NetScan DNS monitor")
-          .addAddress(VPN_ADDRESS, 32)
-          .addDnsServer(DNS_ADDRESS)
-          .addRoute(DNS_ADDRESS, 32)
+        val builder =
+          Builder()
+            .setSession(if (captureAll) "NetScan connection monitor" else "NetScan DNS monitor")
+            .addAddress(VPN_ADDRESS, 32)
+            .addAddress(VPN_ADDRESS_V6, 128)
+            .addDnsServer(DNS_ADDRESS)
+            .setMtu(Forwarder.MTU)
+            // NetScan's own connections (to the real servers) skip the VPN.
+            .addDisallowedApplication(packageName)
+            // Non-blocking, so the reader can notice the tunnel closing.
+            .setBlocking(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          // Metered only when the real network is.
+          builder.setMetered(false)
+        }
+        if (captureAll) {
+          builder.addRoute("0.0.0.0", 0).addRoute("::", 0)
+        } else {
           // A VPN with no IPv6 route makes Android block all IPv6 traffic
           // (so it can't leak around the VPN). One unused IPv6 route stops
           // that, and the phone's IPv6 traffic goes out as usual.
-          .addAddress(VPN_ADDRESS_V6, 128)
-          .addRoute(UNUSED_ROUTE_V6, 128)
-          // NetScan's own lookups (to the real DNS server) skip the tunnel.
-          .addDisallowedApplication(packageName)
-          // Non-blocking, so the reader can notice the tunnel closing.
-          .setBlocking(false)
-          .establish()
+          builder.addRoute(DNS_ADDRESS, 32).addRoute(UNUSED_ROUTE_V6, 128)
+        }
+        builder.establish()
       } catch (e: Exception) {
         Log.e(TAG, "Could not start the VPN", e)
         null
@@ -98,6 +122,8 @@ class DnsVpnService : VpnService() {
     tunnel = pfd
     output = FileOutputStream(pfd.fileDescriptor)
     workers = Executors.newFixedThreadPool(8)
+    forwarder = if (captureAll) Forwarder(forwarderHost) else null
+    Status.capturing = captureAll
     Status.running = true
     Status.startedAt = System.currentTimeMillis()
     Status.lastError = null
@@ -116,6 +142,8 @@ class DnsVpnService : VpnService() {
     reader = null
     workers?.shutdownNow()
     workers = null
+    forwarder?.stop()
+    forwarder = null
     try {
       tunnel?.close()
     } catch (_: IOException) {}
@@ -150,9 +178,13 @@ class DnsVpnService : VpnService() {
   }
 
   private fun handlePacket(buffer: ByteArray, length: Int) {
-    val packet = UdpPacket.parse(buffer, length) ?: return
-    if (packet.dstPort != 53) return
-    val question = DnsMessage.parseQuestion(packet.payload) ?: return
+    val packet = UdpPacket.parse(buffer, length)
+    // Lookups, to NetScan's DNS address or (when capturing) any server.
+    val question = packet?.takeIf { it.dstPort == 53 }?.let { DnsMessage.parseQuestion(it.payload) }
+    if (packet == null || question == null) {
+      forwarder?.submit(buffer.copyOf(length))
+      return
+    }
     // Ask now, while the app's socket still exists.
     val uid = ownerUid(packet)
     val time = System.currentTimeMillis()
@@ -196,7 +228,9 @@ class DnsVpnService : VpnService() {
       return
     }
     var reply: ByteArray? = null
-    for (server in upstreamServers()) {
+    // A lookup sent straight to a server of the app's choosing goes there.
+    val servers = if (packet.dstInet.hostAddress == DNS_ADDRESS) upstreamServers() else listOf(packet.dstInet)
+    for (server in servers) {
       reply = ask(server, packet.payload)
       if (reply != null) break
     }
@@ -212,7 +246,8 @@ class DnsVpnService : VpnService() {
         }
       }
     }
-    EventLog.add(time, uid, question, answer)
+    if (answer != null) HostNames.recordLookup(uid, question.name, answer.addresses)
+    EventLog.add(time, uid, question, answer, server = ownServer(packet))
     if (reply == null) return // the app's resolver will retry or give up
     write(UdpPacket.buildReply(packet, reply))
   }
@@ -237,9 +272,38 @@ class DnsVpnService : VpnService() {
         cnames = answer?.cnames ?: emptyList(),
       ),
       blocked = reason,
+      server = ownServer(packet),
     )
     write(UdpPacket.buildReply(packet, reply))
   }
+
+  /** The server the app sent a lookup to, when it isn't the phone's own. */
+  private fun ownServer(packet: UdpPacket): String? =
+    packet.dstInet.hostAddress.takeIf { it != DNS_ADDRESS }
+
+  private val forwarderHost =
+    object : Forwarder.Host {
+      override fun protect(socket: java.net.Socket) = this@DnsVpnService.protect(socket)
+      override fun protect(socket: DatagramSocket) = this@DnsVpnService.protect(socket)
+      override fun ownerUid(protocol: Int, src: InetSocketAddress, dst: InetSocketAddress): Int =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) UID_UNKNOWN
+        else try {
+          getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(protocol, src, dst)
+        } catch (_: Exception) {
+          UID_UNKNOWN
+        }
+      override fun packagesOf(uid: Int) = this@DnsVpnService.packagesOf(uid)
+      override fun write(packet: ByteArray) = this@DnsVpnService.write(packet)
+      override fun redirect(address: InetAddress, port: Int): InetSocketAddress? =
+        when {
+          address.hostAddress != DNS_ADDRESS -> InetSocketAddress(address, port)
+          // DNS over TCP (for big answers) to NetScan's address: the real server.
+          port == 53 -> InetSocketAddress(upstreamServers().first(), port)
+          // Anything else, such as Android probing for encrypted DNS (which
+          // would hide lookups from NetScan), is refused.
+          else -> null
+        }
+    }
 
   private fun write(packet: ByteArray) {
     try {
@@ -302,7 +366,7 @@ class DnsVpnService : VpnService() {
     return upstreamCache
   }
 
-  private fun showNotification() {
+  private fun showNotification(captureAll: Boolean) {
     val nm = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       nm.createNotificationChannel(
@@ -323,7 +387,10 @@ class DnsVpnService : VpnService() {
       builder
         .setSmallIcon(R.drawable.ic_shield)
         .setContentTitle("NetScan is monitoring")
-        .setContentText("Recording which apps look up which servers")
+        .setContentText(
+          if (captureAll) "Recording which apps connect to which servers"
+          else "Recording which apps look up which servers",
+        )
         .setContentIntent(open)
         .setOngoing(true)
         .build()
@@ -341,11 +408,14 @@ class DnsVpnService : VpnService() {
     @Volatile var lastError: String? = null
     @Volatile var upstream: List<String> = emptyList()
     @Volatile var privateDnsStrict = false
+    /** Capturing all connections (not only lookups). */
+    @Volatile var capturing = false
   }
 
   companion object {
     private const val TAG = "NetScanVpn"
     const val ACTION_STOP = "com.netscan.STOP"
+    const val ACTION_RESTART = "com.netscan.RESTART"
     const val UID_UNKNOWN = -1
     private const val VPN_ADDRESS = "10.111.222.1"
     private const val DNS_ADDRESS = "10.111.222.2"
@@ -363,6 +433,11 @@ class DnsVpnService : VpnService() {
 
     fun stop(context: Context) {
       context.startService(Intent(context, DnsVpnService::class.java).setAction(ACTION_STOP))
+    }
+
+    /** Applies a new mode: stops the VPN and starts it again. */
+    fun restart(context: Context) {
+      context.startService(Intent(context, DnsVpnService::class.java).setAction(ACTION_RESTART))
     }
   }
 }
