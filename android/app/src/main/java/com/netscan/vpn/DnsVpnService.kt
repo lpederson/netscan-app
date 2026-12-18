@@ -72,6 +72,11 @@ class DnsVpnService : VpnService() {
           .addAddress(VPN_ADDRESS, 32)
           .addDnsServer(DNS_ADDRESS)
           .addRoute(DNS_ADDRESS, 32)
+          // A VPN with no IPv6 route makes Android block all IPv6 traffic
+          // (so it can't leak around the VPN). One unused IPv6 route stops
+          // that, and the phone's IPv6 traffic goes out as usual.
+          .addAddress(VPN_ADDRESS_V6, 128)
+          .addRoute(UNUSED_ROUTE_V6, 128)
           // NetScan's own lookups (to the real DNS server) skip the tunnel.
           .addDisallowedApplication(packageName)
           // Non-blocking, so the reader can notice the tunnel closing.
@@ -132,17 +137,36 @@ class DnsVpnService : VpnService() {
           break // the tunnel was closed
         }
       if (length <= 0) continue
-      val packet = UdpPacket.parse(buffer, length) ?: continue
-      if (packet.dstPort != 53) continue
-      val question = DnsMessage.parseQuestion(packet.payload) ?: continue
-      // Ask now, while the app's socket still exists.
-      val uid = ownerUid(packet)
-      val time = System.currentTimeMillis()
       try {
-        workers?.execute { forward(packet, question, uid, time) }
-      } catch (_: Exception) {
-        break // shutting down
+        handlePacket(buffer, length)
+      } catch (e: Exception) {
+        // One bad packet must not stop the monitor (or crash the app).
+        Log.w(TAG, "Could not handle a packet", e)
       }
+    }
+  }
+
+  private fun handlePacket(buffer: ByteArray, length: Int) {
+    val packet = UdpPacket.parse(buffer, length) ?: return
+    if (packet.dstPort != 53) return
+    val question = DnsMessage.parseQuestion(packet.payload) ?: return
+    // Ask now, while the app's socket still exists.
+    val uid = ownerUid(packet)
+    val time = System.currentTimeMillis()
+    try {
+      workers?.execute { forwardSafely(packet, question, uid, time) }
+    } catch (_: java.util.concurrent.RejectedExecutionException) {
+      // Shutting down.
+    }
+  }
+
+  /** An exception on a worker thread would crash the app: report it instead. */
+  private fun forwardSafely(packet: UdpPacket, question: DnsQuestion, uid: Int, time: Long) {
+    try {
+      forward(packet, question, uid, time)
+    } catch (e: Exception) {
+      Log.e(TAG, "Could not forward a lookup of ${question.name}", e)
+      Status.lastError = "Could not forward a lookup: ${e.message}"
     }
   }
 
@@ -198,8 +222,15 @@ class DnsVpnService : VpnService() {
   private fun upstreamServers(): List<InetAddress> {
     val now = System.currentTimeMillis()
     if (now - upstreamCheckedAt > 15_000 || upstreamCache.isEmpty()) {
-      val cm = getSystemService(ConnectivityManager::class.java)
-      val props = cm.activeNetwork?.let { cm.getLinkProperties(it) }
+      val props =
+        try {
+          val cm = getSystemService(ConnectivityManager::class.java)
+          cm.activeNetwork?.let { cm.getLinkProperties(it) }
+        } catch (e: Exception) {
+          // Without the network's own servers, the public one still works.
+          Log.w(TAG, "Could not read the network's DNS servers", e)
+          null
+        }
       val servers = props?.dnsServers.orEmpty().filter { it.hostAddress != DNS_ADDRESS }
       upstreamCache = servers + InetAddress.getByName(FALLBACK_DNS)
       upstreamCheckedAt = now
@@ -257,6 +288,8 @@ class DnsVpnService : VpnService() {
     const val UID_UNKNOWN = -1
     private const val VPN_ADDRESS = "10.111.222.1"
     private const val DNS_ADDRESS = "10.111.222.2"
+    private const val VPN_ADDRESS_V6 = "fd00:6e73::1"
+    private const val UNUSED_ROUTE_V6 = "fd00:6e73::2"
     private const val FALLBACK_DNS = "1.1.1.1"
     private const val CHANNEL_ID = "monitoring"
     private const val NOTIFICATION_ID = 1
