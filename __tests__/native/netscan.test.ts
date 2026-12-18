@@ -51,6 +51,7 @@ it('reads changed connections and saves monitor options', async () => {
     mode: 'dns',
     reverseDns: false,
     autoStart: true,
+    alerts: true,
   });
   expect(native.__state.options).toMatchObject({
     mode: 'dns',
@@ -61,6 +62,24 @@ it('reads changed connections and saves monitor options', async () => {
     capturing: false,
     openConnections: 1,
   });
+});
+
+it('asks for notification permission on Android 13 and later', async () => {
+  const { Platform, PermissionsAndroid } = require('react-native');
+  const request = jest
+    .spyOn(PermissionsAndroid, 'request')
+    .mockResolvedValue(PermissionsAndroid.RESULTS.GRANTED);
+  expect(await NetScan.requestNotifications()).toBe(true); // iOS in tests
+  expect(request).not.toHaveBeenCalled();
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const version = jest.spyOn(Platform, 'Version', 'get').mockReturnValue(34);
+  expect(await NetScan.requestNotifications()).toBe(true);
+  request.mockResolvedValue(PermissionsAndroid.RESULTS.DENIED);
+  expect(await NetScan.requestNotifications()).toBe(false);
+  version.mockReturnValue(31);
+  expect(await NetScan.requestNotifications()).toBe(true);
+  expect(request).toHaveBeenCalledTimes(2);
+  jest.restoreAllMocks();
 });
 
 it('only starts once permission is granted', async () => {
@@ -96,11 +115,13 @@ describe('without the native module (iOS)', () => {
     await expect(NetScan.stopMonitoring()).resolves.toBeUndefined();
     await expect(NetScan.clearEvents()).resolves.toBeUndefined();
     expect(await NetScan.getConnections(4)).toEqual({ flows: [], seq: 4 });
+    await expect(NetScan.setWatchList([])).resolves.toBeUndefined();
     await expect(
       NetScan.setMonitorOptions({
         mode: 'all',
         reverseDns: true,
         autoStart: true,
+        alerts: true,
       }),
     ).resolves.toBeUndefined();
   });

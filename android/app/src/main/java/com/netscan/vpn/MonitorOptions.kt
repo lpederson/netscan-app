@@ -16,12 +16,16 @@ object MonitorOptions {
   /** Start monitoring again after a reboot or an update, if it was on. */
   @Volatile var autoStart = true
     private set
+  /** Notify when an app contacts a dangerous server. */
+  @Volatile var alerts = true
+    private set
 
   fun load(context: Context) {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     captureAll = prefs.getString("mode", "all") == "all"
     reverseDns = prefs.getBoolean("reverseDns", true)
     autoStart = prefs.getBoolean("autoStart", true)
+    alerts = prefs.getBoolean("alerts", true)
     HostNames.reverseEnabled = reverseDns
   }
 
@@ -42,7 +46,9 @@ object MonitorOptions {
       .putString("mode", mode)
       .putBoolean("reverseDns", o.optBoolean("reverseDns", true))
       .putBoolean("autoStart", o.optBoolean("autoStart", true))
+      .putBoolean("alerts", o.optBoolean("alerts", true))
       .apply()
+    alerts = o.optBoolean("alerts", true)
     autoStart = o.optBoolean("autoStart", true)
     captureAll = mode == "all"
     reverseDns = o.optBoolean("reverseDns", true)

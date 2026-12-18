@@ -56,6 +56,10 @@ Connection rules are in [src/analysis/connections.ts](src/analysis/connections.t
 
 Lists live in [src/analysis/lists.ts](src/analysis/lists.ts). Keep entries to domains whose purpose is well known: a wrong entry raises a false alarm. Tap a flagged domain and choose **Trust** to stop it counting.
 
+### Alerts
+
+When an app contacts a stalkerware vendor, a location data broker, an IP logger, a Tor gateway (or looks up a `.onion` name) or a tunnel service, NetScan shows a notification at once, even while the app is closed. It says whether the contact was blocked. Each app and server alerts at most once a day. Turn alerts off in Settings › Monitoring. The watch list comes from the same lists as the flags (`src/alerts/watchList.ts`) and is checked natively (`Alerts.kt`) against every lookup and every server name sent.
+
 ### Blocking
 
 Open **Blocking** on the dashboard. Blocked lookups get NetScan's own answer: "no such domain", or the address `0.0.0.0` if you choose. So the app never reaches the server. Your other traffic is still untouched.
@@ -106,7 +110,9 @@ android/app/src/main/java/com/netscan/
   vpn/HostNames.kt              names for addresses: lookups, reverse DNS
   vpn/BlockPolicy.kt, Cidr.kt   block decisions (domain, address and network rules, lists)
   vpn/BlockStore.kt             saved block settings, blocklist downloads
-  vpn/MonitorOptions.kt         capture mode, reverse DNS
+  vpn/MonitorOptions.kt         capture mode, reverse DNS, alerts, auto-start
+  vpn/Alerts.kt                 notifications for dangerous servers
+  vpn/RestartReceiver.kt        starts monitoring again after a reboot or update
 ```
 
 ## Run it on your phone
@@ -157,5 +163,3 @@ keytool -genkeypair -v -storetype PKCS12 -keystore netscan-release.keystore \
 ```
 
 ## Ideas for later
-
-- A notification when an app gets its first high-severity flag.

@@ -51,6 +51,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
     mode: status?.mode ?? 'all',
     reverseDns: status?.reverseDns ?? true,
     autoStart: status?.autoStart ?? true,
+    alerts: status?.alerts ?? true,
   };
   const reverseDns = options.reverseDns;
   const [preference, setPreference] = useState<ThemePreference | null>(null);
@@ -106,6 +107,12 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
             detail="Ask DNS for the reverse name (PTR) of each address, for those no lookup named. The phone’s DNS server sees which addresses it asks about."
             value={reverseDns}
             onChange={on => setOptions({ ...options, reverseDns: on })}
+          />
+          <ToggleRow
+            label="Alert me about dangerous servers"
+            detail="A notification the moment an app contacts stalkerware, a location broker, an IP logger, Tor or a tunnel, even while NetScan is closed. At most once a day per app and server."
+            value={options.alerts}
+            onChange={on => setOptions({ ...options, alerts: on })}
           />
           <ToggleRow
             label="Start again after a restart"

@@ -181,17 +181,24 @@ it('switches between capturing everything and lookups only', async () => {
   expect(hasText(app, /All traffic goes through NetScan/)).toBe(true);
   await pressText(app, 'Lookups only');
   expect(native.setMonitorOptions).toHaveBeenCalledWith(
-    JSON.stringify({ mode: 'dns', reverseDns: true, autoStart: true }),
+    JSON.stringify({
+      mode: 'dns',
+      reverseDns: true,
+      autoStart: true,
+      alerts: true,
+    }),
   );
   expect(hasText(app, /Only lookups go through NetScan/)).toBe(true);
   expect(hasText(app, /restarts monitoring/)).toBe(true);
   expect(switchValue(app, 'Look up names of addresses')).toBe(true);
   await toggle(app, 'Look up names of addresses', false);
-  expect(native.__state.options).toEqual({
+  expect(native.__state.options).toMatchObject({
     mode: 'dns',
     reverseDns: false,
     autoStart: true,
   });
+  await toggle(app, 'Alert me about dangerous servers', false);
+  expect(native.__state.options.alerts).toBe(false);
   await toggle(app, 'Start again after a restart', false);
   expect(native.__state.options.autoStart).toBe(false);
   await unmount(app);
@@ -214,5 +221,18 @@ it('makes address and network rules in the editor', async () => {
     }),
   ]);
   expect(hasText(app, 'Network 203.0.113.0/24')).toBe(true);
+  await unmount(app);
+});
+
+it('gives the native side the servers to alert about', async () => {
+  const app = await renderApp();
+  const list = native.__state.watchList!;
+  expect(list).toContainEqual({
+    suffix: 'mspy.com',
+    what: 'a stalkerware vendor',
+    name: 'mSpy',
+  });
+  // Trackers are too common to alert about.
+  expect(list.some(e => e.suffix === 'appsflyer.com')).toBe(false);
   await unmount(app);
 });

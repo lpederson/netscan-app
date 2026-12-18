@@ -83,6 +83,7 @@ class DnsVpnService : VpnService() {
     ConnectionLog.init(this)
     BlockStore.init(this)
     MonitorOptions.load(this)
+    Alerts.init(this)
     val captureAll = MonitorOptions.captureAll
     showNotification(captureAll)
     val pfd =
@@ -225,6 +226,7 @@ class DnsVpnService : VpnService() {
     val policy = BlockStore.policy
     val packages = if (policy.isActive(time)) packagesOf(uid) else emptyList()
     val decision = policy.decide(question.name, uid, packages, time)
+    Alerts.check(uid, question.name, decision?.block == true, ::appLabel)
     if (decision?.block == true) {
       answerBlocked(packet, question, policy, uid, time, decision.reason, null)
       return
@@ -298,6 +300,8 @@ class DnsVpnService : VpnService() {
           UID_UNKNOWN
         }
       override fun packagesOf(uid: Int) = this@DnsVpnService.packagesOf(uid)
+      override fun sawName(uid: Int, name: String, blocked: Boolean) =
+        Alerts.check(uid, name, blocked, ::appLabel)
       override fun write(packet: ByteArray) = this@DnsVpnService.write(packet)
       override fun redirect(address: InetAddress, port: Int): InetSocketAddress? =
         when {
@@ -314,6 +318,16 @@ class DnsVpnService : VpnService() {
     try {
       output?.let { synchronized(it) { it.write(packet) } }
     } catch (_: IOException) {}
+  }
+
+  /** The app's name, for alerts. */
+  private fun appLabel(uid: Int): String {
+    val pkg = packagesOf(uid).firstOrNull() ?: return "An app"
+    return try {
+      packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (_: Exception) {
+      pkg
+    }
   }
 
   /** Package names of the app with [uid], for rules that spare an app's own company. */

@@ -30,6 +30,8 @@ class Forwarder(private val host: Host) {
     fun protect(socket: java.net.Socket): Boolean
     fun protect(socket: java.net.DatagramSocket): Boolean
     fun protect(fd: java.io.FileDescriptor): Boolean
+    /** A connection named itself (SNI or Host): for alerts. */
+    fun sawName(uid: Int, name: String, blocked: Boolean) {}
     fun ownerUid(protocol: Int, src: InetSocketAddress, dst: InetSocketAddress): Int
     fun packagesOf(uid: Int): List<String>
     /** Writes a packet to the VPN interface (to the app). */
@@ -437,10 +439,12 @@ class Forwarder(private val host: Host) {
               )
             if (decision?.block == true) {
               ConnectionLog.update(flow) { it.blocked = decision.reason }
+              host.sawName(flow.uid, result.name, blocked = true)
               reset(null, now)
               return
             }
           }
+          host.sawName(flow.uid, result.name, blocked = false)
         }
         is ServerName.Result.None -> {}
       }

@@ -1,3 +1,6 @@
+import { PermissionsAndroid, Platform } from 'react-native';
+
+import type { WatchEntry } from '../alerts/watchList';
 import type { NativeConfig } from '../blocking/types';
 import NativeNetScan from './NativeNetScan';
 
@@ -56,6 +59,8 @@ export type MonitorOptions = {
   reverseDns: boolean;
   /** Start monitoring again after a reboot or update, if it was on. */
   autoStart: boolean;
+  /** Notify when an app contacts a dangerous server. */
+  alerts: boolean;
 };
 
 export type AppInfo = {
@@ -82,6 +87,7 @@ export type MonitorStatus = {
   capturing: boolean;
   reverseDns: boolean;
   autoStart: boolean;
+  alerts: boolean;
   openConnections: number;
 };
 
@@ -100,6 +106,7 @@ const UNAVAILABLE: MonitorStatus = {
   capturing: false,
   reverseDns: true,
   autoStart: true,
+  alerts: true,
   openConnections: 0,
 };
 
@@ -170,6 +177,24 @@ export async function setMonitorOptions(
   options: MonitorOptions,
 ): Promise<void> {
   await NativeNetScan?.setMonitorOptions(JSON.stringify(options));
+}
+
+export async function setWatchList(entries: WatchEntry[]): Promise<void> {
+  await NativeNetScan?.setWatchList(JSON.stringify(entries));
+}
+
+/**
+ * Asks for permission to show notifications (Android 13+), for alerts and
+ * the monitoring notification. True if allowed.
+ */
+export async function requestNotifications(): Promise<boolean> {
+  if (Platform.OS !== 'android' || Platform.Version < 33) {
+    return true;
+  }
+  const result = await PermissionsAndroid.request(
+    PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+  );
+  return result === PermissionsAndroid.RESULTS.GRANTED;
 }
 
 /** Clears lookups and finished connections. */

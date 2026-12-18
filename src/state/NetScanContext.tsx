@@ -12,6 +12,7 @@ import { AppState } from 'react-native';
 
 import { buildReport, type Report } from '../analysis/report';
 import { registrableDomain } from '../analysis/domains';
+import { watchList } from '../alerts/watchList';
 import * as NetScan from '../native/netscan';
 import type {
   AppInfo,
@@ -134,6 +135,13 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // The servers alerts watch for, kept by the native side.
+  useEffect(() => {
+    NetScan.setWatchList(watchList()).catch(e =>
+      console.warn('Could not set the watch list', e),
+    );
+  }, []);
+
   useEffect(() => {
     loadTrustedSites()
       .then(sites => setTrustedSites(new Set(sites)))
@@ -189,6 +197,8 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
             'NetScan needs permission to set up its local VPN to see your apps’ traffic.',
           );
         }
+        // For alerts and the "monitoring" notification; fine if refused.
+        await NetScan.requestNotifications();
       }),
     [run],
   );
@@ -227,8 +237,14 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
   );
 
   const setOptions = useCallback(
-    (options: MonitorOptions) => run(() => NetScan.setMonitorOptions(options)),
-    [run],
+    (options: MonitorOptions) =>
+      run(async () => {
+        await NetScan.setMonitorOptions(options);
+        if (options.alerts && !status?.alerts) {
+          await NetScan.requestNotifications();
+        }
+      }),
+    [run, status?.alerts],
   );
 
   const report = useMemo(

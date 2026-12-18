@@ -11,6 +11,7 @@ import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
+import com.netscan.vpn.Alerts
 import com.netscan.vpn.BlockStore
 import com.netscan.vpn.ConnectionLog
 import com.netscan.vpn.DnsVpnService
@@ -37,6 +38,7 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
     ConnectionLog.init(context)
     BlockStore.init(context)
     MonitorOptions.load(context)
+    Alerts.init(context)
   }
 
   override fun getName() = NAME
@@ -91,6 +93,7 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
         .put("capturing", status.running && status.capturing)
         .put("reverseDns", MonitorOptions.reverseDns)
         .put("autoStart", MonitorOptions.autoStart)
+        .put("alerts", MonitorOptions.alerts)
         .put("openConnections", ConnectionLog.openCount())
         .toString(),
     )
@@ -104,6 +107,15 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
     EventLog.clear()
     ConnectionLog.clear()
     promise.resolve(null)
+  }
+
+  override fun setWatchList(json: String, promise: Promise) {
+    try {
+      Alerts.setWatchList(context, json)
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.reject("bad_watch_list", e.message, e)
+    }
   }
 
   override fun getConnections(afterSeq: Double, limit: Double, promise: Promise) {
