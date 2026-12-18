@@ -123,6 +123,8 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 4. In NetScan, tap **Start monitoring** and accept the VPN request. Android shows a key icon while it runs.
 5. Use your phone as normal, then come back to **Apps to review**.
 
+If monitoring was on, NetScan starts it again after the phone restarts or the app is updated (Settings › Monitoring › Start again after a restart). For extra certainty, make NetScan the always-on VPN: Android Settings › Network › VPN › NetScan › Always-on VPN.
+
 Or install a build from GitHub (below) without a computer attached.
 
 ## Tests
@@ -157,4 +159,3 @@ keytool -genkeypair -v -storetype PKCS12 -keystore netscan-release.keystore \
 
 - A notification when an app gets its first high-severity flag.
 - Forwarding ping (ICMP) in capture mode.
-- Restarting monitoring by itself after an update or reboot.

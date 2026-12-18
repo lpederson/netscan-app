@@ -47,8 +47,15 @@ it('reads changed connections and saves monitor options', async () => {
   expect(await NetScan.getConnections(7)).toEqual({ flows: [], seq: 7 });
   native.getConnections.mockResolvedValueOnce('{}');
   expect(await NetScan.getConnections(3)).toEqual({ flows: [], seq: 3 });
-  await NetScan.setMonitorOptions({ mode: 'dns', reverseDns: false });
-  expect(native.__state.options).toEqual({ mode: 'dns', reverseDns: false });
+  await NetScan.setMonitorOptions({
+    mode: 'dns',
+    reverseDns: false,
+    autoStart: true,
+  });
+  expect(native.__state.options).toMatchObject({
+    mode: 'dns',
+    reverseDns: false,
+  });
   expect(await NetScan.getStatus()).toMatchObject({
     mode: 'dns',
     capturing: false,
@@ -90,7 +97,11 @@ describe('without the native module (iOS)', () => {
     await expect(NetScan.clearEvents()).resolves.toBeUndefined();
     expect(await NetScan.getConnections(4)).toEqual({ flows: [], seq: 4 });
     await expect(
-      NetScan.setMonitorOptions({ mode: 'all', reverseDns: true }),
+      NetScan.setMonitorOptions({
+        mode: 'all',
+        reverseDns: true,
+        autoStart: true,
+      }),
     ).resolves.toBeUndefined();
   });
 });

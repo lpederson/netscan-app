@@ -181,13 +181,19 @@ it('switches between capturing everything and lookups only', async () => {
   expect(hasText(app, /All traffic goes through NetScan/)).toBe(true);
   await pressText(app, 'Lookups only');
   expect(native.setMonitorOptions).toHaveBeenCalledWith(
-    JSON.stringify({ mode: 'dns', reverseDns: true }),
+    JSON.stringify({ mode: 'dns', reverseDns: true, autoStart: true }),
   );
   expect(hasText(app, /Only lookups go through NetScan/)).toBe(true);
   expect(hasText(app, /restarts monitoring/)).toBe(true);
   expect(switchValue(app, 'Look up names of addresses')).toBe(true);
   await toggle(app, 'Look up names of addresses', false);
-  expect(native.__state.options).toEqual({ mode: 'dns', reverseDns: false });
+  expect(native.__state.options).toEqual({
+    mode: 'dns',
+    reverseDns: false,
+    autoStart: true,
+  });
+  await toggle(app, 'Start again after a restart', false);
+  expect(native.__state.options.autoStart).toBe(false);
   await unmount(app);
 });
 

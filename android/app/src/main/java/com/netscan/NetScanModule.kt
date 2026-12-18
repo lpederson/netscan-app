@@ -64,6 +64,7 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
     }
     try {
       DnsVpnService.start(context)
+      MonitorOptions.setWantRunning(context, true)
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject("start_failed", e.message, e)
@@ -71,6 +72,7 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
   }
 
   override fun stop(promise: Promise) {
+    MonitorOptions.setWantRunning(context, false)
     if (DnsVpnService.Status.running) DnsVpnService.stop(context)
     promise.resolve(null)
   }
@@ -88,6 +90,7 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
         .put("mode", if (MonitorOptions.captureAll) "all" else "dns")
         .put("capturing", status.running && status.capturing)
         .put("reverseDns", MonitorOptions.reverseDns)
+        .put("autoStart", MonitorOptions.autoStart)
         .put("openConnections", ConnectionLog.openCount())
         .toString(),
     )

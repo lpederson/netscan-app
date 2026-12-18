@@ -66,7 +66,9 @@ class DnsVpnService : VpnService() {
   }
 
   override fun onRevoke() {
-    // The user turned the VPN off in Settings, or another VPN took over.
+    // The user turned the VPN off in Settings, or another VPN took over:
+    // don't start again by itself.
+    MonitorOptions.setWantRunning(this, false)
     shutDown()
     super.onRevoke()
   }

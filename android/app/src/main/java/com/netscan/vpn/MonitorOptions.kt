@@ -13,15 +13,27 @@ object MonitorOptions {
   /** Look up the reverse-DNS names of addresses. */
   @Volatile var reverseDns = true
     private set
+  /** Start monitoring again after a reboot or an update, if it was on. */
+  @Volatile var autoStart = true
+    private set
 
   fun load(context: Context) {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     captureAll = prefs.getString("mode", "all") == "all"
     reverseDns = prefs.getBoolean("reverseDns", true)
+    autoStart = prefs.getBoolean("autoStart", true)
     HostNames.reverseEnabled = reverseDns
   }
 
-  /** Saves {"mode": "all"|"dns", "reverseDns": bool}; true if the mode changed. */
+  /** Whether the user wants monitoring on (set by Start, cleared by Stop). */
+  fun wantRunning(context: Context): Boolean =
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("wantRunning", false)
+
+  fun setWantRunning(context: Context, on: Boolean) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("wantRunning", on).apply()
+  }
+
+  /** Saves {"mode": "all"|"dns", "reverseDns": bool, "autoStart": bool}; true if the mode changed. */
   fun save(context: Context, json: String): Boolean {
     val o = JSONObject(json)
     val mode = if (o.optString("mode", "all") == "dns") "dns" else "all"
@@ -29,7 +41,9 @@ object MonitorOptions {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
       .putString("mode", mode)
       .putBoolean("reverseDns", o.optBoolean("reverseDns", true))
+      .putBoolean("autoStart", o.optBoolean("autoStart", true))
       .apply()
+    autoStart = o.optBoolean("autoStart", true)
     captureAll = mode == "all"
     reverseDns = o.optBoolean("reverseDns", true)
     HostNames.reverseEnabled = reverseDns

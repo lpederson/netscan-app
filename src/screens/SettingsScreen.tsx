@@ -47,7 +47,12 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   const { trustedSites, setTrusted, clearHistory, report, status, setOptions } =
     useNetScan();
   const mode = status?.mode ?? 'all';
-  const reverseDns = status?.reverseDns ?? true;
+  const options = {
+    mode: status?.mode ?? 'all',
+    reverseDns: status?.reverseDns ?? true,
+    autoStart: status?.autoStart ?? true,
+  };
+  const reverseDns = options.reverseDns;
   const [preference, setPreference] = useState<ThemePreference | null>(null);
 
   useEffect(() => {
@@ -88,7 +93,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
               { value: 'dns', label: 'Lookups only' },
             ]}
             value={mode}
-            onChange={value => setOptions({ mode: value, reverseDns })}
+            onChange={value => setOptions({ ...options, mode: value })}
           />
           <Text style={[styles.note, styles.modeNote, { color: colors.muted }]}>
             {mode === 'all'
@@ -100,7 +105,13 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
             label="Look up names of addresses"
             detail="Ask DNS for the reverse name (PTR) of each address, for those no lookup named. The phone’s DNS server sees which addresses it asks about."
             value={reverseDns}
-            onChange={on => setOptions({ mode, reverseDns: on })}
+            onChange={on => setOptions({ ...options, reverseDns: on })}
+          />
+          <ToggleRow
+            label="Start again after a restart"
+            detail="If monitoring was on, start it again when the phone restarts or NetScan is updated. For a guarantee, also set NetScan as the always-on VPN in Android settings."
+            value={options.autoStart}
+            onChange={on => setOptions({ ...options, autoStart: on })}
           />
         </Card>
 

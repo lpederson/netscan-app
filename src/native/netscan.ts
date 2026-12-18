@@ -53,6 +53,8 @@ export type MonitorOptions = {
   mode: MonitorMode;
   /** Look up the reverse-DNS names of addresses. */
   reverseDns: boolean;
+  /** Start monitoring again after a reboot or update, if it was on. */
+  autoStart: boolean;
 };
 
 export type AppInfo = {
@@ -78,6 +80,7 @@ export type MonitorStatus = {
   /** Running and capturing all connections. */
   capturing: boolean;
   reverseDns: boolean;
+  autoStart: boolean;
   openConnections: number;
 };
 
@@ -95,6 +98,7 @@ const UNAVAILABLE: MonitorStatus = {
   mode: 'all',
   capturing: false,
   reverseDns: true,
+  autoStart: true,
   openConnections: 0,
 };
 

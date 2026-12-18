@@ -23,7 +23,7 @@ jest.mock('./src/native/NativeNetScan', () => {
     listDownloads: {},
     // Connections; each needs a seq (the fake returns those above afterSeq).
     connections: [],
-    options: { mode: 'all', reverseDns: true },
+    options: { mode: 'all', reverseDns: true, autoStart: true },
   });
   const state = initial();
   const fake = {
@@ -47,6 +47,7 @@ jest.mock('./src/native/NativeNetScan', () => {
         mode: state.options.mode,
         capturing: state.running && state.options.mode === 'all',
         reverseDns: state.options.reverseDns,
+        autoStart: state.options.autoStart,
         openConnections: state.connections.filter(c => c.end === null).length,
       }),
     ),
