@@ -1,4 +1,6 @@
 module.exports = {
+  // The first render of the app in a suite is slow on CI runners.
+  testTimeout: 20000,
   preset: '@react-native/jest-preset',
   setupFiles: ['./jest.setup.js'],
   // Shared test helpers, not tests.
