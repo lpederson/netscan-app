@@ -3,10 +3,20 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import AppRow from '../components/AppRow';
 import { Button, Card, Header, SectionTitle } from '../components/ui';
-import { clockTime, formatTraffic, plural, timeAgo } from '../format';
+import {
+  clockTime,
+  formatTraffic,
+  plural,
+  shortDate,
+  timeAgo,
+} from '../format';
 import * as NetScan from '../native/netscan';
 import { useBlocking } from '../state/BlockingContext';
-import { useNetScan } from '../state/NetScanContext';
+import {
+  MAX_CONNECTIONS,
+  MAX_EVENTS,
+  useNetScan,
+} from '../state/NetScanContext';
 import { useColors } from '../theme';
 
 /** Apps shown on the dashboard; the rest are under All apps. */
@@ -23,10 +33,13 @@ export default function DashboardScreen({
 }: {
   onOpenBlocking: () => void;
   onOpenBlocked: () => void;
-  onOpenApps: () => void;
+  onOpenApps: (flagged?: boolean) => void;
   onOpenApp: (uid: number) => void;
-  onOpenActivity: () => void;
-  onOpenAddresses: () => void;
+  onOpenActivity: (
+    view?: 'lookups' | 'connections',
+    show?: 'all' | 'flagged' | 'blocked',
+  ) => void;
+  onOpenAddresses: (show?: 'all' | 'flagged' | 'blocked') => void;
   onOpenSettings: () => void;
 }) {
   const colors = useColors();
@@ -46,21 +59,63 @@ export default function DashboardScreen({
   const running = !!status?.running;
   const flagged = report.apps.filter(a => a.severity).slice(0, TOP_APPS);
 
-  const stats = [
-    { label: 'Apps seen', value: report.apps.length },
-    { label: 'Lookups', value: report.totalLookups },
-    { label: 'Suspicious apps', value: report.flaggedApps, alert: true },
-    { label: 'Flagged domains', value: report.flaggedDomains, alert: true },
+  // Sums come from the native totals, which count past the kept history.
+  const totals = status?.totals ?? null;
+  const sums = {
+    apps: Math.max(report.apps.length, totals?.apps ?? 0),
+    lookups: Math.max(report.totalLookups, totals?.lookups ?? 0),
+    connections: Math.max(report.totalConnections, totals?.connections ?? 0),
+    blocked: Math.max(
+      report.totalBlocked,
+      totals ? totals.lookupsBlocked + totals.connectionsBlocked : 0,
+    ),
+    bytesOut: Math.max(report.bytesOut, totals?.bytesOut ?? 0),
+    bytesIn: Math.max(report.bytesIn, totals?.bytesIn ?? 0),
+  };
+  const trimmed =
+    sums.lookups > report.totalLookups ||
+    sums.connections > report.totalConnections;
+
+  // Each number opens the screen that lists what it counts.
+  const stats: {
+    label: string;
+    value: number;
+    alert?: boolean;
+    open: () => void;
+  }[] = [
+    { label: 'Apps seen', value: sums.apps, open: () => onOpenApps() },
+    {
+      label: 'Lookups',
+      value: sums.lookups,
+      open: () => onOpenActivity('lookups'),
+    },
+    {
+      label: 'Suspicious apps',
+      value: report.flaggedApps,
+      alert: true,
+      open: () => onOpenApps(true),
+    },
+    {
+      label: 'Flagged domains',
+      value: report.flaggedDomains,
+      alert: true,
+      open: () => onOpenActivity('lookups', 'flagged'),
+    },
   ];
   // Connections are recorded in "All connections" mode.
-  const showConnections = report.totalConnections > 0 || status?.mode !== 'dns';
+  const showConnections = sums.connections > 0 || status?.mode !== 'dns';
   if (showConnections) {
     stats.push(
-      { label: 'Connections', value: report.totalConnections },
+      {
+        label: 'Connections',
+        value: sums.connections,
+        open: () => onOpenActivity('connections'),
+      },
       {
         label: 'Flagged addresses',
         value: report.flaggedAddresses,
         alert: true,
+        open: () => onOpenAddresses('flagged'),
       },
     );
   }
@@ -161,9 +216,14 @@ export default function DashboardScreen({
 
         <View style={styles.grid}>
           {stats.map(stat => (
-            <Card key={stat.label} style={styles.stat}>
+            <Card
+              key={stat.label}
+              style={styles.stat}
+              onPress={stat.open}
+              accessibilityLabel={`${stat.label}: ${stat.value}`}
+            >
               <Text style={[styles.statLabel, { color: colors.muted }]}>
-                {stat.label}
+                {stat.label} ›
               </Text>
               <Text
                 style={[
@@ -182,6 +242,14 @@ export default function DashboardScreen({
           ))}
         </View>
 
+        {trimmed && totals ? (
+          <Text style={[styles.totalsNote, { color: colors.muted }]}>
+            Totals since {shortDate(totals.since)}. Details are kept for the
+            latest {MAX_EVENTS.toLocaleString()} lookups and{' '}
+            {MAX_CONNECTIONS.toLocaleString()} connections.
+          </Text>
+        ) : null}
+
         <Card onPress={onOpenBlocking} accessibilityLabel="Blocking">
           <View style={styles.blockingRow}>
             <Text style={[styles.linkText, { color: colors.text }]}>
@@ -191,11 +259,11 @@ export default function DashboardScreen({
               style={[
                 styles.blockedCount,
                 {
-                  color: report.totalBlocked > 0 ? colors.danger : colors.muted,
+                  color: sums.blocked > 0 ? colors.danger : colors.muted,
                 },
               ]}
             >
-              {plural(report.totalBlocked, 'blocked', 'blocked')}
+              {plural(sums.blocked, 'blocked', 'blocked')}
             </Text>
           </View>
           <Text style={[styles.statusDetail, { color: colors.muted }]}>
@@ -228,24 +296,24 @@ export default function DashboardScreen({
           ))
         )}
 
-        <Card onPress={onOpenApps} style={styles.link}>
+        <Card onPress={() => onOpenApps()} style={styles.link}>
           <Text style={[styles.linkText, { color: colors.text }]}>
             All apps ›
           </Text>
         </Card>
         {showConnections && (
-          <Card onPress={onOpenAddresses} style={styles.link}>
+          <Card onPress={() => onOpenAddresses()} style={styles.link}>
             <View style={styles.blockingRow}>
               <Text style={[styles.linkText, { color: colors.text }]}>
                 Addresses ›
               </Text>
               <Text style={[styles.traffic, { color: colors.muted }]}>
-                {formatTraffic(report.bytesOut, report.bytesIn)}
+                {formatTraffic(sums.bytesOut, sums.bytesIn)}
               </Text>
             </View>
           </Card>
         )}
-        <Card onPress={onOpenActivity} style={styles.link}>
+        <Card onPress={() => onOpenActivity()} style={styles.link}>
           <Text style={[styles.linkText, { color: colors.text }]}>
             Live activity ›
           </Text>
@@ -256,6 +324,7 @@ export default function DashboardScreen({
 }
 
 const styles = StyleSheet.create({
+  totalsNote: { fontSize: 12, marginBottom: 12, marginHorizontal: 4 },
   fill: { flex: 1 },
   content: { padding: 20 },
   iconButton: {

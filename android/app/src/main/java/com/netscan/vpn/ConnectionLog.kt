@@ -112,14 +112,19 @@ object ConnectionLog {
     flow.seq = nextSeq++
     flows[flow.id] = flow
     trim()
+    AllTime.connectionOpened(uid)
     return flow
   }
 
   /** Changes [flow] (under the log's lock) and marks it changed. */
   @Synchronized
   fun update(flow: Flow, change: (Flow) -> Unit) {
+    val out = flow.bytesOut
+    val into = flow.bytesIn
+    val wasBlocked = flow.blocked != null
     change(flow)
     flow.seq = nextSeq++
+    AllTime.connectionChanged(flow.bytesOut - out, flow.bytesIn - into, !wasBlocked && flow.blocked != null)
   }
 
   @Synchronized
@@ -156,6 +161,10 @@ object ConnectionLog {
       .put("seq", changed.lastOrNull()?.seq ?: afterSeq)
       .toString()
   }
+
+  /** When the oldest kept connection started, if any. */
+  @Synchronized
+  fun firstTime(): Long? = flows.values.firstOrNull()?.time
 
   @Synchronized
   fun clear() {

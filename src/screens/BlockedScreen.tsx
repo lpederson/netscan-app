@@ -25,6 +25,48 @@ const rowName = (row: Row) =>
   row.kind === 'lookup' ? row.event.domain : connectionTitle(row.connection);
 const rowUid = (row: Row) =>
   row.kind === 'lookup' ? row.event.uid : row.connection.uid;
+const rowReason = (row: Row) =>
+  row.kind === 'lookup' ? row.event.blocked : row.connection.blocked;
+
+/** Like requests this close together are shown as one row. */
+const MERGE_MS = 60_000;
+
+/** One row on screen: the newest request, and how many like it came just before. */
+type Group = { row: Row; count: number; types: string[]; oldest: number };
+
+/**
+ * Merges the same request (same kind, server, app and reason) made again
+ * within [MERGE_MS], even with others in between, so one visit to a site
+ * doesn't fill the screen. [rows] are newest first.
+ */
+export function mergeRepeats(rows: Row[], limit: number): Group[] {
+  const groups: Group[] = [];
+  const open = new Map<string, Group>();
+  for (const row of rows) {
+    const key = [row.kind, rowName(row), rowUid(row), rowReason(row)].join(
+      '\n',
+    );
+    const group = open.get(key);
+    if (group && group.oldest - row.time <= MERGE_MS) {
+      group.count++;
+      group.oldest = row.time;
+      if (row.kind === 'lookup' && !group.types.includes(row.event.type)) {
+        group.types.push(row.event.type);
+      }
+      continue;
+    }
+    if (groups.length === limit) break;
+    const fresh: Group = {
+      row,
+      count: 1,
+      types: row.kind === 'lookup' ? [row.event.type] : [],
+      oldest: row.time,
+    };
+    groups.push(fresh);
+    open.set(key, fresh);
+  }
+  return groups;
+}
 
 /** Everything that was blocked, lookups and connections, newest first. */
 export default function BlockedScreen({
@@ -91,13 +133,14 @@ export default function BlockedScreen({
 
   const list = useMemo(
     () =>
-      all
-        .filter(
+      mergeRepeats(
+        all.filter(
           r =>
             show === 'all' ||
             (show === 'lookups' ? r.kind === 'lookup' : r.kind !== 'lookup'),
-        )
-        .slice(0, LIST_SIZE),
+        ),
+        LIST_SIZE,
+      ),
     [all, show],
   );
 
@@ -113,7 +156,7 @@ export default function BlockedScreen({
       <FlatList
         contentContainerStyle={styles.content}
         data={list}
-        keyExtractor={row => row.key}
+        keyExtractor={group => group.row.key}
         ListHeaderComponent={
           <>
             <Header title="Blocked" onBack={onBack} />
@@ -181,7 +224,8 @@ export default function BlockedScreen({
               : 'None of this kind.'}
           </Text>
         }
-        renderItem={({ item }) => {
+        renderItem={({ item: group }) => {
+          const item = group.row;
           const label = labels.get(rowUid(item)) ?? 'Unknown app';
           return item.kind === 'lookup' ? (
             <FeedItem
@@ -189,7 +233,11 @@ export default function BlockedScreen({
               title={item.event.domain}
               struck
               tag="BLOCKED"
-              meta={lookupMeta(item.event, label)}
+              count={group.count}
+              meta={lookupMeta(
+                { ...item.event, type: group.types.join(', ') },
+                label,
+              )}
               onPress={() => onOpenApp(item.event.uid)}
             />
           ) : (
@@ -198,6 +246,7 @@ export default function BlockedScreen({
               title={connectionTitle(item.connection)}
               struck
               tag="BLOCKED"
+              count={group.count}
               meta={connectionMeta(item.connection, label)}
               onPress={() =>
                 onOpenAddress(item.connection.ip, item.connection.uid)

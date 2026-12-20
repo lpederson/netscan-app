@@ -10,13 +10,16 @@ import { useColors } from '../theme';
 export default function AppsScreen({
   onBack,
   onOpenApp,
+  flagged = false,
 }: {
   onBack: () => void;
   onOpenApp: (uid: number) => void;
+  /** Start with only the flagged apps shown. */
+  flagged?: boolean;
 }) {
   const colors = useColors();
   const { report } = useNetScan();
-  const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [flaggedOnly, setFlaggedOnly] = useState(flagged);
   const apps = flaggedOnly ? report.apps.filter(a => a.severity) : report.apps;
 
   return (

@@ -40,10 +40,14 @@ const BLOCKED_URL = 'netscan://blocked';
 
 type Route =
   | { name: 'dashboard' }
-  | { name: 'apps' }
+  | { name: 'apps'; flagged?: boolean }
   | { name: 'app'; uid: number }
-  | { name: 'activity' }
-  | { name: 'addresses' }
+  | {
+      name: 'activity';
+      view?: 'lookups' | 'connections';
+      show?: 'all' | 'flagged' | 'blocked';
+    }
+  | { name: 'addresses'; show?: 'all' | 'flagged' | 'blocked' }
   | { name: 'address'; ip: string; uid?: number }
   | { name: 'settings' }
   | { name: 'blocking' }
@@ -117,15 +121,21 @@ function App() {
               <DashboardScreen
                 onOpenBlocking={() => push({ name: 'blocking' })}
                 onOpenBlocked={() => push({ name: 'blocked' })}
-                onOpenApps={() => push({ name: 'apps' })}
+                onOpenApps={flagged => push({ name: 'apps', flagged })}
                 onOpenApp={openApp}
-                onOpenActivity={() => push({ name: 'activity' })}
-                onOpenAddresses={() => push({ name: 'addresses' })}
+                onOpenActivity={(view, show) =>
+                  push({ name: 'activity', view, show })
+                }
+                onOpenAddresses={show => push({ name: 'addresses', show })}
                 onOpenSettings={() => push({ name: 'settings' })}
               />
             )}
             {route.name === 'apps' && (
-              <AppsScreen onBack={back} onOpenApp={openApp} />
+              <AppsScreen
+                onBack={back}
+                onOpenApp={openApp}
+                flagged={route.flagged}
+              />
             )}
             {route.name === 'app' && (
               <AppDetailScreen
@@ -136,6 +146,8 @@ function App() {
             )}
             {route.name === 'activity' && (
               <ActivityScreen
+                initialView={route.view}
+                initialShow={route.show}
                 onBack={back}
                 onOpenApp={openApp}
                 onOpenAddress={openAddress}
@@ -143,6 +155,7 @@ function App() {
             )}
             {route.name === 'addresses' && (
               <AddressesScreen
+                initialShow={route.show}
                 onBack={back}
                 onOpenAddress={ip => openAddress(ip)}
               />

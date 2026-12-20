@@ -11,6 +11,7 @@ import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
+import com.netscan.vpn.AllTime
 import com.netscan.vpn.Alerts
 import com.netscan.vpn.BlockStore
 import com.netscan.vpn.ConnectionLog
@@ -36,6 +37,7 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
     context.addActivityEventListener(activityListener)
     EventLog.init(context)
     ConnectionLog.init(context)
+    AllTime.init(context)
     BlockStore.init(context)
     MonitorOptions.load(context)
     Alerts.init(context)
@@ -99,6 +101,7 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
         .put("blockPausedUntil", BlockStore.policy.pausedUntil)
         .put("blockPausedBy", BlockStore.pausedBy ?: JSONObject.NULL)
         .put("openConnections", ConnectionLog.openCount())
+        .put("totals", AllTime.toJson())
         .toString(),
     )
   }
@@ -110,6 +113,7 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
   override fun clearEvents(promise: Promise) {
     EventLog.clear()
     ConnectionLog.clear()
+    AllTime.clear()
     promise.resolve(null)
   }
 

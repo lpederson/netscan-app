@@ -92,6 +92,7 @@ class DnsVpnService : VpnService() {
   private fun startUp() {
     EventLog.init(this)
     ConnectionLog.init(this)
+    AllTime.init(this)
     BlockStore.init(this)
     MonitorOptions.load(this)
     Alerts.init(this)
@@ -160,6 +161,7 @@ class DnsVpnService : VpnService() {
     forwarder = null
     ticker?.shutdownNow()
     ticker = null
+    AllTime.save()
     lastNotification = ""
     try {
       tunnel?.close()
@@ -425,6 +427,8 @@ class DnsVpnService : VpnService() {
 
   private fun refreshNotification() {
     if (!Status.running) return
+    // The ticker also saves the totals once counting goes quiet.
+    AllTime.save()
     try {
       val notification = buildNotification(Status.capturing)
       val key = notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString() +

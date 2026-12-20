@@ -34,6 +34,7 @@ jest.mock('./src/native/NativeNetScan', () => {
     // As the native blocker has it (the notification can pause blocking).
     blockPausedUntil: 0,
     blockPausedBy: null,
+    totals: null,
     watchList: null,
   });
   const state = initial();
@@ -65,6 +66,7 @@ jest.mock('./src/native/NativeNetScan', () => {
         blockPausedUntil: state.blockPausedUntil,
         blockPausedBy: state.blockPausedBy,
         openConnections: state.connections.filter(c => c.end === null).length,
+        totals: state.totals,
       }),
     ),
     getEvents: jest.fn(async (afterId, limit) =>

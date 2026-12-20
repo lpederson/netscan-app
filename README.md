@@ -60,6 +60,10 @@ Lists live in [src/analysis/lists.ts](src/analysis/lists.ts). Keep entries to do
 
 When an app contacts a stalkerware vendor, a location data broker, an IP logger, a Tor gateway (or looks up a `.onion` name) or a tunnel service, NetScan shows a notification at once, even while the app is closed. It says whether the contact was blocked. Each app and server alerts at most once a day. Turn alerts off in Settings › Service. The watch list comes from the same lists as the flags (`src/alerts/watchList.ts`) and is checked natively (`Alerts.kt`) against every lookup and every server name sent.
 
+### The dashboard
+
+Each number opens what it counts: apps, suspicious apps, lookups, flagged domains, connections, flagged addresses. NetScan keeps the details of the latest 20,000 lookups and 5,000 connections, but the dashboard's totals (apps, lookups, connections, blocked, data) count everything since the history was last cleared (`AllTime.kt`, saved in `totals.json`).
+
 ### The service and its notification
 
 Everything NetScan sees and blocks passes through its service, a VPN on the phone itself. While the service is active it records all the time, whether or not the app is open. **Blocking only happens while the service is active.** When it's off, traffic doesn't pass through NetScan, so nothing is blocked (the Blocking screen says so and offers **Start service**).
@@ -83,7 +87,7 @@ Open **Blocking** on the dashboard. Blocked lookups get NetScan's own answer: "n
 - **Blocking connections** (in "All connections" mode): a connection to a blocked address is refused at once (TCP gets a reset; UDP is dropped). A connection whose server name (SNI) is blocked is cut before anything reaches the server. A name only known from a lookup can _allow_ a connection but never block one, because many sites can share one address.
 - **Which wins:** your rules for one app, then your rules for all apps, then trusted sites, then categories, then blocklists. Within a level, a more specific domain wins; on a tie, allowing wins.
 - **Pause** for 5 minutes, 30 minutes or an hour, or switch blocking off. **Export and import** your settings as text.
-- **Blocked requests** (on the dashboard, on the Blocking screen, and in the notification) lists every blocked lookup and connection, newest first, with why it was blocked, plus the servers blocked most. The activity feed also marks blocked lookups and can show only those. Blocked lookups don't count as "domains that don't exist" when judging apps.
+- **Blocked requests** (on the dashboard, on the Blocking screen, and in the notification) lists every blocked lookup and connection, newest first, with why it was blocked, plus the servers blocked most. The same request from one app within a minute shows as one row with a count (×10). The activity feed also marks blocked lookups and can show only those. Blocked lookups don't count as "domains that don't exist" when judging apps.
 
 The settings live in JavaScript (`src/blocking/`, `src/state/BlockingContext.tsx`). They are compiled into rules and handed to the native blocker (`BlockStore.kt`, `BlockPolicy.kt`), which saves them so blocking keeps working while NetScan is closed. `decide.ts` mirrors `BlockPolicy.kt` so the app can show why something is blocked; both are tested against [shared/block-policy-cases.json](shared/block-policy-cases.json).
 

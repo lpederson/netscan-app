@@ -80,6 +80,7 @@ object EventLog {
     if (server != null) event.put("server", server)
     events.addLast(event)
     if (events.size > MAX_EVENTS) events.removeFirst()
+    AllTime.lookup(uid, blocked != null)
     persist(event)
   }
 
@@ -109,6 +110,10 @@ object EventLog {
     }
     return lookups to blocked
   }
+
+  /** When the oldest kept lookup happened, if any. */
+  @Synchronized
+  fun firstTime(): Long? = events.firstOrNull()?.optLong("time")
 
   @Synchronized
   fun clear() {

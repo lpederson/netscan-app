@@ -32,6 +32,7 @@ export const native = require('../../src/native/NativeNetScan').default as {
     notificationsAllowed: boolean;
     blockPausedUntil: number;
     blockPausedBy: string | null;
+    totals: import('../../src/native/netscan').Totals | null;
     watchList: { suffix: string; what: string; name: string }[] | null;
   };
   __reset: () => void;

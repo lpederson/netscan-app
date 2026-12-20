@@ -46,3 +46,11 @@ export function formatBytes(bytes: number): string {
 export function formatTraffic(out: number, into: number): string {
   return `↑ ${formatBytes(out)} ↓ ${formatBytes(into)}`;
 }
+
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+/** "12 Dec". */
+export function shortDate(time: number): string {
+  const d = new Date(time);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}

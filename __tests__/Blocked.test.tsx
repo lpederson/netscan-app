@@ -108,10 +108,85 @@ test('says when nothing new is blocked', async () => {
 });
 
 test('the notification’s Show blocked button opens the list', async () => {
-  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue('netscan://blocked');
+  jest
+    .spyOn(Linking, 'getInitialURL')
+    .mockResolvedValueOnce('netscan://blocked');
   const app = await renderApp();
   expect(hasText(app, '3 blocked')).toBe(true);
   await pressLabel(app, 'Back');
   expect(hasText(app, 'Service active')).toBe(true);
+  await unmount(app);
+});
+
+test('repeats of one blocked request show as one row with a count', async () => {
+  const now = Date.now();
+  const tracker = (time: number, type: string) =>
+    lookup(10200, 'app-measurement.com', {
+      time,
+      type,
+      blocked: 'Ads & tracking',
+    });
+  native.__state.events = [
+    // Ten minutes earlier: a separate visit.
+    tracker(now - 600_000, 'A'),
+    tracker(now - 3000, 'A'),
+    tracker(now - 2500, 'AAAA'),
+    // Another server in between doesn't split the run.
+    lookup(10200, 'cdn.tracker.example', {
+      time: now - 2200,
+      blocked: 'Ads & tracking',
+    }),
+    tracker(now - 2000, 'HTTPS'),
+    tracker(now - 1000, 'A'),
+  ];
+  native.__state.connections = [];
+  const app = await renderApp();
+  await pressText(app, 'Blocked requests ›');
+  expect(hasText(app, '6 blocked')).toBe(true);
+  expect(texts(app).filter(t => t === 'app-measurement.com')).toHaveLength(
+    // Once under "Blocked most", then the two rows.
+    3,
+  );
+  expect(hasText(app, '×4')).toBe(true);
+  expect(hasText(app, /· News · A, HTTPS, AAAA · Ads & tracking$/)).toBe(true);
+  expect(hasText(app, /· News · A · Ads & tracking$/)).toBe(true);
+  await unmount(app);
+});
+
+test('the dashboard sums past what the history keeps', async () => {
+  native.__state.totals = {
+    lookups: 123_456,
+    lookupsBlocked: 4_000,
+    connections: 54_321,
+    connectionsBlocked: 321,
+    bytesOut: 5 * 1024 * 1024,
+    bytesIn: 3 * 1024 * 1024 * 1024,
+    apps: 42,
+    since: new Date(2026, 11, 1, 12).getTime(),
+  };
+  const app = await renderApp();
+  expect(hasText(app, (123_456).toLocaleString())).toBe(true);
+  expect(hasText(app, (54_321).toLocaleString())).toBe(true);
+  expect(hasText(app, '42')).toBe(true);
+  expect(hasText(app, `${(4_321).toLocaleString()} blocked`)).toBe(true);
+  expect(hasText(app, /^Totals since 1 Dec\. Details are kept/)).toBe(true);
+  expect(hasText(app, /3\.0 GB/)).toBe(true);
+  await unmount(app);
+});
+
+test('with nothing trimmed, the dashboard has no totals note', async () => {
+  native.__state.totals = {
+    lookups: 3,
+    lookupsBlocked: 2,
+    connections: 2,
+    connectionsBlocked: 1,
+    bytesOut: 0,
+    bytesIn: 0,
+    apps: 2,
+    since: Date.now(),
+  };
+  const app = await renderApp();
+  expect(hasText(app, '3 blocked')).toBe(true);
+  expect(hasText(app, /^Totals since/)).toBe(false);
   await unmount(app);
 });

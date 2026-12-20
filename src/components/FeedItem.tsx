@@ -50,6 +50,7 @@ export function FeedItem({
   struck,
   tag,
   meta,
+  count = 1,
   onPress,
 }: {
   severity: Severity | null;
@@ -57,6 +58,8 @@ export function FeedItem({
   struck: boolean;
   tag: 'BLOCKED' | 'OPEN' | null;
   meta: string;
+  /** How many like requests this row stands for. */
+  count?: number;
   onPress: () => void;
 }) {
   const colors = useColors();
@@ -96,6 +99,11 @@ export function FeedItem({
               color={tag === 'BLOCKED' ? colors.danger : colors.good}
             />
           ) : null}
+          {count > 1 ? (
+            <Text style={[styles.count, { color: colors.muted }]}>
+              ×{count}
+            </Text>
+          ) : null}
         </View>
         <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>
           {meta}
@@ -120,4 +128,5 @@ const styles = StyleSheet.create({
   domain: { flexShrink: 1, fontSize: 15 },
   struck: { textDecorationLine: 'line-through' },
   meta: { marginTop: 2, fontSize: 12 },
+  count: { fontSize: 13, fontWeight: '600' },
 });

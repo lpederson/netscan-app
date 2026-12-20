@@ -26,9 +26,9 @@ import { loadTrustedSites, saveTrustedSites } from '../storage/trustedSites';
 /** How often to fetch new lookups while the app is open. */
 export const POLL_MS = 2000;
 /** The most lookups kept in memory (the phone keeps the same number). */
-const MAX_EVENTS = 20_000;
+export const MAX_EVENTS = 20_000;
 /** The most connections kept in memory (as on the phone). */
-const MAX_CONNECTIONS = 5_000;
+export const MAX_CONNECTIONS = 5_000;
 
 type NetScanState = {
   status: MonitorStatus | null;

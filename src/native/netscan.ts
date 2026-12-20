@@ -74,6 +74,23 @@ export type AppInfo = {
   installer: string | null;
 };
 
+/**
+ * Running totals kept by the native side. The history it keeps is capped
+ * (the latest lookups and connections); these counts are not.
+ */
+export type Totals = {
+  lookups: number;
+  lookupsBlocked: number;
+  connections: number;
+  connectionsBlocked: number;
+  bytesOut: number;
+  bytesIn: number;
+  /** Distinct apps seen. */
+  apps: number;
+  /** When counting started (the last clear). */
+  since: number;
+};
+
 export type MonitorStatus = {
   available: boolean;
   running: boolean;
@@ -98,6 +115,8 @@ export type MonitorStatus = {
   /** "notification" when the notification's button paused or resumed it. */
   blockPausedBy: string | null;
   openConnections: number;
+  /** Counts since the history was last cleared, never trimmed; null if unknown. */
+  totals: Totals | null;
 };
 
 export const RCODE_NXDOMAIN = 3;
@@ -121,6 +140,7 @@ const UNAVAILABLE: MonitorStatus = {
   blockPausedUntil: 0,
   blockPausedBy: null,
   openConnections: 0,
+  totals: null,
 };
 
 function parseArray<T>(json: string): T[] {

@@ -40,15 +40,19 @@ export default function ActivityScreen({
   onBack,
   onOpenApp,
   onOpenAddress,
+  initialView = 'lookups',
+  initialShow = 'all',
 }: {
   onBack: () => void;
   onOpenApp: (uid: number) => void;
   onOpenAddress: (ip: string, uid: number) => void;
+  initialView?: 'lookups' | 'connections';
+  initialShow?: 'all' | 'flagged' | 'blocked';
 }) {
   const colors = useColors();
   const { events, connections, report } = useNetScan();
-  const [show, setShow] = useState<'all' | 'flagged' | 'blocked'>('all');
-  const [view, setView] = useState<'lookups' | 'connections'>('lookups');
+  const [show, setShow] = useState(initialShow);
+  const [view, setView] = useState(initialView);
 
   const lookup = useMemo(() => {
     const map = new Map<string, { label: string; domain: DomainReport }>();

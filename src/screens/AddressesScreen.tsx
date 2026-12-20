@@ -12,13 +12,15 @@ import { useColors } from '../theme';
 export default function AddressesScreen({
   onBack,
   onOpenAddress,
+  initialShow = 'all',
 }: {
   onBack: () => void;
   onOpenAddress: (ip: string) => void;
+  initialShow?: 'all' | 'flagged' | 'blocked';
 }) {
   const colors = useColors();
   const { report } = useNetScan();
-  const [show, setShow] = useState<'all' | 'flagged' | 'blocked'>('all');
+  const [show, setShow] = useState(initialShow);
   const addresses = report.addresses.filter(
     a =>
       show === 'all' ||
