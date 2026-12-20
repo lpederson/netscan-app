@@ -148,6 +148,9 @@ function DomainRow({ domain, app }: { domain: DomainReport; app: AppRef }) {
         <Text style={[styles.meta, { color: colors.muted }]}>
           {plural(domain.lookups, 'lookup')} · {timeAgo(domain.lastSeen)}
           {domain.blocked > 0 ? ` · ${domain.blocked} blocked` : ''}
+          {domain.blockedConnections > 0
+            ? ` · ${plural(domain.blockedConnections, 'connection')} blocked`
+            : ''}
           {domain.missing > 0 ? ` · ${domain.missing} not found` : ''}
         </Text>
       </Pressable>

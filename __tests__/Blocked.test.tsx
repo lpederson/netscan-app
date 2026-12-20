@@ -190,3 +190,35 @@ test('with nothing trimmed, the dashboard has no totals note', async () => {
   expect(hasText(app, /^Totals since/)).toBe(false);
   await unmount(app);
 });
+
+test('a name blocked on connection (no new lookup) shows as blocked', async () => {
+  const now = Date.now();
+  // Looked up before the rule; then the app connected with the cached address.
+  native.__state.events = [
+    lookup(10200, 'www.news.example', { time: now - 60_000 }),
+  ];
+  native.__state.connections = [
+    connection(10200, '93.184.216.34', {
+      time: now - 1000,
+      sni: 'www.news.example',
+      lookup: 'www.news.example',
+      bytesOut: 0,
+      bytesIn: 0,
+      blocked: 'Your rule: block news.example',
+    }),
+  ];
+  const app = await renderApp();
+  await pressLabel(app, 'Apps seen: 1');
+  await pressText(app, 'News');
+  const row = app.root.findAll(
+    n =>
+      n.props.accessibilityLabel === 'www.news.example' &&
+      typeof n.props.onPress === 'function',
+  )[0];
+  const inRow = row
+    .findAll(n => typeof n.props.children === 'string')
+    .map(n => n.props.children);
+  expect(inRow).toContain('BLOCKED');
+  expect(hasText(app, /1 connection blocked/)).toBe(true);
+  await unmount(app);
+});

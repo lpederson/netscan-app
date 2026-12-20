@@ -24,7 +24,9 @@ export type DomainReport = {
   blocked: number;
   /** Why the latest blocked lookup was blocked. */
   blockedReason: string | null;
-  /** Whether the latest lookup was blocked. */
+  /** Connections to this name (by TLS name or lookup) NetScan blocked. */
+  blockedConnections: number;
+  /** Whether the latest lookup or connection to it was blocked. */
   lastBlocked: boolean;
   firstSeen: number;
   lastSeen: number;
@@ -166,6 +168,7 @@ export function buildReport(
         missing: 0,
         blocked: 0,
         blockedReason: null,
+        blockedConnections: 0,
         lastBlocked: false,
         firstSeen: event.time,
         lastSeen: event.time,
@@ -191,6 +194,25 @@ export function buildReport(
     report.lastSeen = Math.max(report.lastSeen, event.time);
     addUnique(report.addresses, event.addresses ?? [], MAX_ADDRESSES);
     addUnique(report.cnames, event.cnames ?? []);
+  }
+
+  // A connection blocked by name counts for that name too: an app with the
+  // address cached connects without a new lookup, and is blocked by its
+  // TLS name (or, for QUIC, the name it looked up).
+  for (const c of connections) {
+    const name = c.sni ?? c.lookup;
+    const report = name ? byApp.get(c.uid)?.get(normalize(name)) : undefined;
+    if (!report) {
+      continue;
+    }
+    if (c.blocked) {
+      report.blockedConnections++;
+      report.blockedReason = c.blocked;
+    }
+    if (c.time >= report.lastSeen) {
+      report.lastBlocked = !!c.blocked;
+      report.lastSeen = c.time;
+    }
   }
 
   const packagesOf = (uid: number) => apps.get(uid)?.packages ?? [];

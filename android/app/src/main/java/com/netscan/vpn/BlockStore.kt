@@ -31,6 +31,11 @@ object BlockStore {
   var pausedBy: String? = null
     private set
 
+  /** Goes up with every change of settings, so open connections can be checked again. */
+  @Volatile
+  var generation = 0
+    private set
+
   private var config: JSONObject? = null
   private var dir: File? = null
   /** Blocklists already in memory, by id, so a settings change doesn't reread them. */
@@ -60,6 +65,7 @@ object BlockStore {
     this.config = config
     pausedBy = config.optString("pausedBy").ifEmpty { null }
     policy = build(config)
+    generation++
     dir?.let { File(it, CONFIG_FILE).writeText(configJson) }
   }
 

@@ -45,6 +45,8 @@ class Forwarder(private val host: Host) {
   private val wakeQueued = AtomicBoolean(false)
   private val tcp = HashMap<String, TcpSession>()
   private val udp = HashMap<String, UdpSession>()
+  /** The settings open connections were last checked against. */
+  private var checkedGeneration = BlockStore.generation
   private val readBuffer = ByteBuffer.allocate(65_535)
   private val pings = PingRelay(host)
   @Volatile private var running = true
@@ -114,6 +116,11 @@ class Forwarder(private val host: Host) {
   }
 
   private fun tick(now: Long) {
+    val generation = BlockStore.generation
+    if (generation != checkedGeneration) {
+      checkedGeneration = generation
+      recheck(now)
+    }
     tcp.values.toList().forEach { it.tick(now) }
     udp.values.toList().forEach { if (now - it.lastActive > it.idleLimit) it.close(now) }
     pings.tick(now)
@@ -157,14 +164,46 @@ class Forwarder(private val host: Host) {
     if (lookup != null) ConnectionLog.update(flow) { it.lookup = lookup }
     HostNames.ptr(ip)?.let { name -> ConnectionLog.update(flow) { it.ptr = name } }
     HostNames.reverseLookup(ip, packet.dst) { name -> ConnectionLog.setPtr(ip, name) }
+    return flow to decide(flow, now)
+  }
+
+  /**
+   * Whether [flow] may go on, by its address and names. A name only known
+   * from a lookup can't block a connection (many sites share an address),
+   * except QUIC: its server name is hidden, so QUIC to an address looked up
+   * for a blocked name is refused and the app retries over TCP, where the
+   * real name is checked.
+   */
+  private fun decide(flow: ConnectionLog.Flow, now: Long): BlockPolicy.Decision? {
     val policy = BlockStore.policy
+    if (!policy.isActive(now)) return null
+    val packages = host.packagesOf(flow.uid)
     val decision =
-      if (policy.isActive(now)) {
-        policy.decideConnection(ip, emptyList(), listOfNotNull(lookup), uid, host.packagesOf(uid), now)
-      } else {
-        null
+      policy.decideConnection(flow.ip, listOfNotNull(flow.sni), listOfNotNull(flow.lookup), flow.uid, packages, now)
+    val lookup = flow.lookup
+    if (decision == null && flow.protocol == "udp" && flow.port == QUIC_PORT && lookup != null) {
+      val byName = policy.decide(lookup, flow.uid, packages, now)
+      if (byName?.block == true) return BlockPolicy.Decision(true, byName.reason)
+    }
+    return decision
+  }
+
+  /** After a change of settings: ends open connections that are now blocked. */
+  private fun recheck(now: Long) {
+    for (session in tcp.values.toList()) {
+      val decision = decide(session.flow, now)
+      if (decision?.block == true) {
+        ConnectionLog.update(session.flow) { it.blocked = decision.reason }
+        session.reset(null, now)
       }
-    return flow to decision
+    }
+    for (session in udp.values.toList()) {
+      val decision = decide(session.flow, now)
+      if (decision?.block == true) {
+        ConnectionLog.update(session.flow) { it.blocked = decision.reason }
+        session.close(now)
+      }
+    }
   }
 
   private fun openTcp(key: String, packet: IpPacket) {
@@ -240,7 +279,7 @@ class Forwarder(private val host: Host) {
     private val key: String,
     first: IpPacket,
     private val channel: DatagramChannel,
-    private val flow: ConnectionLog.Flow,
+    val flow: ConnectionLog.Flow,
     now: Long,
   ) {
     private val appAddress = first.src
@@ -299,7 +338,7 @@ class Forwarder(private val host: Host) {
     private val key: String,
     syn: IpPacket,
     private val channel: SocketChannel,
-    private val flow: ConnectionLog.Flow,
+    val flow: ConnectionLog.Flow,
     now: Long,
   ) {
     var selectionKey: SelectionKey? = null
@@ -656,6 +695,7 @@ class Forwarder(private val host: Host) {
     private const val TAG = "NetScanForwarder"
     const val MTU = 1500
     private const val TICK_MS = 250L
+    private const val QUIC_PORT = 443
     private const val MAX_IN_FLIGHT = 256 * 1024
     private const val MAX_PENDING = 65_535
     private const val RESEND_MS = 400L

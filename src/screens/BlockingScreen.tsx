@@ -62,10 +62,11 @@ export default function BlockingScreen({
     const counts = new Map<string, { count: number; reason: string }>();
     for (const app of report.apps) {
       for (const d of app.domains) {
-        if (d.blocked > 0) {
+        const blocked = d.blocked + d.blockedConnections;
+        if (blocked > 0) {
           const old = counts.get(d.domain);
           counts.set(d.domain, {
-            count: (old?.count ?? 0) + d.blocked,
+            count: (old?.count ?? 0) + blocked,
             reason: d.blockedReason ?? old?.reason ?? '',
           });
         }

@@ -156,6 +156,55 @@ class ForwarderTest {
   }
 
   @Test
+  fun cutsOpenConnectionsANewRuleBlocks() {
+    val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+    thread {
+      // Keeps the connection open until NetScan closes it.
+      try {
+        server.accept().use { s -> while (s.getInputStream().read() >= 0) {} }
+      } catch (_: Exception) {}
+    }
+    val port = server.localPort
+    send(port, 40004, 9000, 0, IpPacket.SYN)
+    val synAck = next()
+    send(port, 40004, 9001, synAck.seq + 1, IpPacket.ACK or IpPacket.PSH, TlsHello.build("later.example"))
+    Thread.sleep(300)
+    assertTrue("still open", lastFlow().isNull("end"))
+    toApp.clear()
+
+    BlockStore.apply(
+      JSONObject("""{"enabled":true,"rules":[{"pattern":"later.example","subdomains":true,"allow":false,"uid":null,"except":[],"priority":2020,"reason":"Your rule: block later.example"}]}""").toString(),
+    )
+    val reset = generateSequence { toApp.poll(5, TimeUnit.SECONDS) }.first { it.has(IpPacket.RST) }
+    assertEquals(40004, reset.dstPort)
+    Thread.sleep(100)
+    val flow = lastFlow()
+    assertEquals("Your rule: block later.example", flow.getString("blocked"))
+    assertTrue("closed", !flow.isNull("end"))
+    server.close()
+  }
+
+  @Test
+  fun refusesQuicToAnAddressLookedUpForABlockedName() {
+    BlockStore.apply(
+      JSONObject("""{"enabled":true,"rules":[{"pattern":"quic.example","subdomains":true,"allow":false,"uid":null,"except":[],"priority":2020,"reason":"Your rule: block quic.example"}]}""").toString(),
+    )
+    // The app looked the name up before the rule (its answer is cached).
+    HostNames.recordLookup(10123, "www.quic.example", listOf("127.0.0.1"))
+    val data = "quic initial".toByteArray()
+    forwarder.submit(IpPacket.buildUdp(app, local, 50001, 443, data, 0, data.size))
+    Thread.sleep(300)
+    val flow = lastFlow()
+    assertEquals(443, flow.getInt("port"))
+    assertEquals("www.quic.example", flow.getString("lookup"))
+    assertEquals("Your rule: block quic.example", flow.getString("blocked"))
+    // Plain UDP to the same address on another port is still only a hint.
+    forwarder.submit(IpPacket.buildUdp(app, local, 50002, 9, data, 0, data.size))
+    Thread.sleep(300)
+    assertTrue(lastFlow().isNull("blocked"))
+  }
+
+  @Test
   fun relaysUdp() {
     val server = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
     thread {
