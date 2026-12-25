@@ -7,7 +7,7 @@ import {
 } from './connections';
 import { normalize, registrableDomain } from './domains';
 import {
-  classifyDomain,
+  classifyDomainCached,
   maxSeverity,
   SEVERITY_RANK,
   type Finding,
@@ -32,7 +32,8 @@ export type DomainReport = {
   lastSeen: number;
   addresses: string[];
   cnames: string[];
-  findings: Finding[];
+  /** Shared between reports (cached): never change it. */
+  findings: readonly Finding[];
   severity: Severity | null;
   /** The user marked the site as trusted: findings are kept but not counted. */
   trusted: boolean;
@@ -247,7 +248,7 @@ export function buildReport(
     const packages = info?.packages ?? [];
     const domains = [...domainMap.values()];
     for (const d of domains) {
-      d.findings = classifyDomain(d.domain, packages, d.cnames);
+      d.findings = classifyDomainCached(d.domain, packages, d.cnames);
       d.severity = maxSeverity(d.findings.map(f => f.severity));
     }
     domains.sort(compareDomains);

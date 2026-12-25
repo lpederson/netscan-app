@@ -2,7 +2,7 @@ import type { Connection, LookupEvent } from '../native/netscan';
 import { isLocalAddress } from './addresses';
 import { normalize, registrableDomain } from './domains';
 import {
-  classifyDomain,
+  classifyDomainCached,
   maxSeverity,
   type Finding,
   type Severity,
@@ -196,7 +196,9 @@ function judgeAddress(
   // went elsewhere): judge the name here.
   for (const { name, source } of r.names) {
     if (source === 'sni' && !(uid >= -1 && lookedUp(uid, name))) {
-      findings.push(...classifyDomain(name, uid >= -1 ? packagesOf(uid) : []));
+      findings.push(
+        ...classifyDomainCached(name, uid >= -1 ? packagesOf(uid) : []),
+      );
     }
   }
   if (r.local) {

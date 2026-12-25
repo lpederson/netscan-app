@@ -296,3 +296,29 @@ export function classifyDomain(
 
   return findings;
 }
+
+/** Answers of classifyDomain kept between reports; cleared when this full. */
+const CACHE_MAX = 50_000;
+const cache = new Map<string, readonly Finding[]>();
+
+/**
+ * classifyDomain, remembered: it depends only on its arguments, and judging
+ * every name again on each refresh is most of the cost of a report. The
+ * answers are shared, so they must not be changed.
+ */
+export function classifyDomainCached(
+  domain: string,
+  packages: string[] = [],
+  cnames: string[] = [],
+): readonly Finding[] {
+  const key = `${domain}\n${packages.join(' ')}\n${cnames.join(' ')}`;
+  let findings = cache.get(key);
+  if (!findings) {
+    if (cache.size >= CACHE_MAX) {
+      cache.clear();
+    }
+    findings = classifyDomain(domain, packages, cnames);
+    cache.set(key, findings);
+  }
+  return findings;
+}

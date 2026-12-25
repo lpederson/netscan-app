@@ -1,4 +1,8 @@
-import { classifyDomain, maxSeverity } from '../../src/analysis/rules';
+import {
+  classifyDomain,
+  classifyDomainCached,
+  maxSeverity,
+} from '../../src/analysis/rules';
 
 const rules = (
   domain: string,
@@ -103,4 +107,18 @@ it('flags very long names', () => {
 it('picks the most severe', () => {
   expect(maxSeverity([])).toBeNull();
   expect(maxSeverity(['low', null, 'high', 'medium'])).toBe('high');
+});
+
+it('remembers findings, with the same answers as classifyDomain', () => {
+  for (const [domain, packages] of [
+    ['abcd.ngrok-free.app', []],
+    ['graph.facebook.com', ['com.facebook.katana']],
+    ['graph.facebook.com', ['com.example.news']],
+    [`${'x'.repeat(60)}.example.com`, []],
+  ] as [string, string[]][]) {
+    const first = classifyDomainCached(domain, packages);
+    expect(first).toEqual(classifyDomain(domain, packages));
+    // The second time, the same answer without judging again.
+    expect(classifyDomainCached(domain, packages)).toBe(first);
+  }
 });
