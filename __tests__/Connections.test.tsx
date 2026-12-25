@@ -197,7 +197,6 @@ it('settings has no DNS/IP mode switch, and its toggles save', async () => {
   expect(switchValue(app, 'Find names for addresses')).toBe(true);
   await toggle(app, 'Find names for addresses', false);
   expect(native.__state.options).toMatchObject({
-    mode: 'all',
     reverseDns: false,
     autoStart: true,
   });
@@ -286,15 +285,6 @@ it('says when notifications are off and offers to turn them on', async () => {
 it('each dashboard number opens what it counts', async () => {
   native.__state.events.push(lookup(10100, 'abcd.ngrok-free.app'));
   const app = await renderApp();
-  const open = async (label: string) => {
-    const stat = app.root.findAll(
-      n =>
-        typeof n.props.accessibilityLabel === 'string' &&
-        n.props.accessibilityLabel.startsWith(`${label}: `) &&
-        typeof n.props.onPress === 'function',
-    )[0];
-    await ReactTestRenderer.act(async () => stat.props.onPress());
-  };
   const isOn = (label: string) =>
     app.root.findAll(
       n =>
@@ -302,17 +292,17 @@ it('each dashboard number opens what it counts', async () => {
         n.props.accessibilityState?.checked === true,
     ).length > 0;
 
-  await open('Apps seen');
+  await openTile(app, 'Apps seen');
   expect(hasText(app, 'Apps')).toBe(true);
   expect(hasText(app, 'News')).toBe(true);
   await pressLabel(app, 'Back');
 
-  await open('Suspicious apps');
+  await openTile(app, 'Suspicious apps');
   expect(hasText(app, 'Flashlight')).toBe(true);
   expect(hasText(app, 'News')).toBe(false);
   await pressLabel(app, 'Back');
 
-  await open('Requests');
+  await openTile(app, 'Requests');
   expect(hasText(app, 'Activity')).toBe(true);
   expect(isOn('Show: All')).toBe(true);
   expect(hasText(app, 'www.news.example')).toBe(true);
@@ -320,19 +310,19 @@ it('each dashboard number opens what it counts', async () => {
   await pressLabel(app, 'Back');
 
   // Flagged domains and flagged addresses together.
-  await open('Flagged');
+  await openTile(app, 'Flagged');
   expect(isOn('Show: Flagged')).toBe(true);
   expect(hasText(app, 'abcd.ngrok-free.app')).toBe(true);
   expect(hasText(app, 'host9.example.net')).toBe(true);
   expect(hasText(app, 'www.news.example')).toBe(false);
   await pressLabel(app, 'Back');
 
-  await open('Data');
+  await openTile(app, 'Data');
   expect(hasText(app, 'Addresses')).toBe(true);
   expect(isOn('Show: All')).toBe(true);
   await pressLabel(app, 'Back');
 
-  await open('Blocked');
+  await openTile(app, 'Blocked');
   expect(hasText(app, /^\d+ blocked$|^Nothing blocked yet$/)).toBe(true);
   await unmount(app);
 });

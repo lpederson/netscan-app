@@ -24,7 +24,6 @@ jest.mock('./src/native/NativeNetScan', () => {
     // Connections; each needs a seq (the fake returns those above afterSeq).
     connections: [],
     options: {
-      mode: 'all',
       reverseDns: true,
       autoStart: true,
       alerts: true,
@@ -56,8 +55,6 @@ jest.mock('./src/native/NativeNetScan', () => {
         upstream: ['192.168.1.1'],
         privateDnsStrict: state.privateDnsStrict,
         sdk: 35,
-        mode: state.options.mode,
-        capturing: state.running && state.options.mode === 'all',
         reverseDns: state.options.reverseDns,
         autoStart: state.options.autoStart,
         alerts: state.options.alerts,

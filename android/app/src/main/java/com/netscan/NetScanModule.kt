@@ -91,8 +91,6 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
         .put("upstream", JSONArray(status.upstream))
         .put("privateDnsStrict", status.privateDnsStrict)
         .put("sdk", Build.VERSION.SDK_INT)
-        .put("mode", if (MonitorOptions.captureAll) "all" else "dns")
-        .put("capturing", status.running && status.capturing)
         .put("reverseDns", MonitorOptions.reverseDns)
         .put("autoStart", MonitorOptions.autoStart)
         .put("alerts", MonitorOptions.alerts)
@@ -152,8 +150,7 @@ class NetScanModule(private val context: ReactApplicationContext) : NativeNetSca
 
   override fun setMonitorOptions(json: String, promise: Promise) {
     try {
-      val modeChanged = MonitorOptions.save(context, json)
-      if (modeChanged && DnsVpnService.Status.running) DnsVpnService.restart(context)
+      MonitorOptions.save(context, json)
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject("bad_options", e.message, e)

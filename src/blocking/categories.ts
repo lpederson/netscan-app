@@ -139,10 +139,6 @@ export const CATEGORIES: Category[] = [
   },
 ]; // prettier-ignore
 
-export const CATEGORY_BY_ID = Object.fromEntries(
-  CATEGORIES.map(c => [c.id, c]),
-) as Record<CategoryId, Category>;
-
 export type PresetId = 'off' | 'security' | 'privacy' | 'strict';
 
 export const PRESETS: {

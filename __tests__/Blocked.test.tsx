@@ -146,7 +146,7 @@ test('repeats of one blocked request show as one row with a count', async () => 
     3,
   );
   expect(hasText(app, '×4')).toBe(true);
-  expect(hasText(app, /· News · A, HTTPS, AAAA · Ads & tracking$/)).toBe(true);
+  expect(hasText(app, /· News · A, AAAA, HTTPS · Ads & tracking$/)).toBe(true);
   expect(hasText(app, /· News · A · Ads & tracking$/)).toBe(true);
   await unmount(app);
 });

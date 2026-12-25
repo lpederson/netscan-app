@@ -7,11 +7,6 @@ import org.json.JSONObject
 object MonitorOptions {
   private const val PREFS = "netscan-monitor"
 
-  /**
-   * Route all traffic through NetScan. Always on: the "DNS only" mode was
-   * removed, and a saved choice of it is ignored.
-   */
-  const val captureAll = true
   /** Look up the reverse-DNS names of addresses. */
   @Volatile var reverseDns = true
     private set
@@ -42,8 +37,11 @@ object MonitorOptions {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("wantRunning", on).apply()
   }
 
-  /** Saves {"reverseDns": bool, "autoStart": bool, ...}; false: nothing needs a restart. */
-  fun save(context: Context, json: String): Boolean {
+  /**
+   * Saves {"reverseDns": bool, "autoStart": bool, ...}. (A "mode" saved by
+   * older versions, for the removed "lookups only" mode, is dropped.)
+   */
+  fun save(context: Context, json: String) {
     val o = JSONObject(json)
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
       .remove("mode")
@@ -57,6 +55,5 @@ object MonitorOptions {
     autoStart = o.optBoolean("autoStart", true)
     reverseDns = o.optBoolean("reverseDns", true)
     HostNames.reverseEnabled = reverseDns
-    return false
   }
 }

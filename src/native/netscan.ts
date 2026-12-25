@@ -50,11 +50,7 @@ export type Connection = {
   error: string | null;
 };
 
-export type MonitorMode = 'all' | 'dns';
-
 export type MonitorOptions = {
-  /** "all": every connection goes through NetScan; "dns": only lookups. */
-  mode: MonitorMode;
   /** Look up the reverse-DNS names of addresses. */
   reverseDns: boolean;
   /** Start monitoring again after a reboot or update, if it was on. */
@@ -100,10 +96,6 @@ export type MonitorStatus = {
   /** Private DNS is set to a provider hostname, which bypasses the monitor. */
   privateDnsStrict: boolean;
   sdk: number;
-  /** The chosen mode (applies from the next start). */
-  mode: MonitorMode;
-  /** Running and capturing all connections. */
-  capturing: boolean;
   reverseDns: boolean;
   autoStart: boolean;
   alerts: boolean;
@@ -130,8 +122,6 @@ const UNAVAILABLE: MonitorStatus = {
   upstream: [],
   privateDnsStrict: false,
   sdk: 0,
-  mode: 'all',
-  capturing: false,
   reverseDns: true,
   autoStart: true,
   alerts: true,
@@ -147,8 +137,6 @@ function parseArray<T>(json: string): T[] {
   const value: unknown = JSON.parse(json);
   return Array.isArray(value) ? (value as T[]) : [];
 }
-
-export const isAvailable = () => NativeNetScan != null;
 
 export async function getStatus(): Promise<MonitorStatus> {
   if (!NativeNetScan) {

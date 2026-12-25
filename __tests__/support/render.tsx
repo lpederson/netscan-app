@@ -23,7 +23,6 @@ export const native = require('../../src/native/NativeNetScan').default as {
     listDownloads: Record<string, { count?: number; error?: string }>;
     connections: Connection[];
     options: {
-      mode: 'all' | 'dns';
       reverseDns: boolean;
       autoStart: boolean;
       alerts: boolean;

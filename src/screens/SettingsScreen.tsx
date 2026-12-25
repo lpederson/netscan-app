@@ -45,7 +45,6 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   const { trustedSites, setTrusted, clearHistory, report, status, setOptions } =
     useNetScan();
   const options = {
-    mode: 'all' as const,
     reverseDns: status?.reverseDns ?? true,
     autoStart: status?.autoStart ?? true,
     alerts: status?.alerts ?? true,

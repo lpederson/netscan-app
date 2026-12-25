@@ -5,15 +5,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { normalize } from '../analysis/domains';
 import type { AddressReport } from '../analysis/connections';
 import type { DomainReport } from '../analysis/report';
+import { maxSeverity, type Severity } from '../analysis/rules';
 import {
   FeedItem,
   connectionMeta,
   connectionTitle,
   lookupMeta,
 } from '../components/FeedItem';
+import {
+  groupRows,
+  lookupTypes,
+  rowBlocked,
+  rowName,
+  rowUid,
+  type FeedRow,
+  type Group,
+} from '../components/feed';
 import { Header, Segmented } from '../components/ui';
-import type { Connection, LookupEvent } from '../native/netscan';
-import type { Severity } from '../analysis/rules';
 import { useNetScan } from '../state/NetScanContext';
 import { useColors } from '../theme';
 
@@ -24,65 +32,7 @@ const SCAN_SIZE = FEED_SIZE * 4;
 /** Requests for one name by one app this close together share a row. */
 const GROUP_MS = 10_000;
 
-type Row =
-  | {
-      kind: 'lookup';
-      key: string;
-      event: LookupEvent;
-      label: string;
-      severity: Severity | null;
-    }
-  | {
-      kind: 'connection';
-      key: string;
-      connection: Connection;
-      label: string;
-      severity: Severity | null;
-    };
-
-const RANK: Record<Severity, number> = { low: 1, medium: 2, high: 3 };
-
-const rowName = (row: Row) =>
-  row.kind === 'lookup'
-    ? normalize(row.event.domain)
-    : normalize(connectionTitle(row.connection));
-const rowTime = (row: Row) =>
-  row.kind === 'lookup' ? row.event.time : row.connection.time;
-const rowUid = (row: Row) =>
-  row.kind === 'lookup' ? row.event.uid : row.connection.uid;
-
-/** One visit: the DNS and IP requests an app made for one name. */
-export type Visit = {
-  key: string;
-  /** Newest first. */
-  rows: Row[];
-  oldest: number;
-};
-
-/**
- * Groups requests (newest first) by app and name, when each is within
- * [GROUP_MS] of the next: an A, an AAAA and the IP request that follows them
- * become one row.
- */
-export function groupVisits(rows: Row[], limit: number): Visit[] {
-  const visits: Visit[] = [];
-  const open = new Map<string, Visit>();
-  for (const row of rows) {
-    const key = `${rowUid(row)} ${rowName(row)}`;
-    const time = rowTime(row);
-    const visit = open.get(key);
-    if (visit && visit.oldest - time <= GROUP_MS) {
-      visit.rows.push(row);
-      visit.oldest = time;
-      continue;
-    }
-    if (visits.length === limit) break;
-    const fresh = { key: row.key, rows: [row], oldest: time };
-    visits.push(fresh);
-    open.set(key, fresh);
-  }
-  return visits;
-}
+type Row = FeedRow & { label: string; severity: Severity | null };
 
 export default function ActivityScreen({
   onBack,
@@ -115,7 +65,7 @@ export default function ActivityScreen({
   }, [report]);
 
   // DNS and IP requests in one feed, newest first.
-  const feed = useMemo((): Visit[] => {
+  const feed = useMemo((): Group<Row>[] => {
     const rows: Row[] = [];
     let e = events.length - 1;
     let c = connections.length - 1;
@@ -164,7 +114,13 @@ export default function ActivityScreen({
         }
       }
     }
-    return groupVisits(rows, FEED_SIZE);
+    // An app's A, AAAA and IP requests for one name become one row.
+    return groupRows(
+      rows,
+      row => `${rowUid(row)} ${rowName(row)}`,
+      GROUP_MS,
+      FEED_SIZE,
+    );
   }, [events, connections, lookup, show]);
 
   return (
@@ -200,16 +156,8 @@ export default function ActivityScreen({
           </Text>
         }
         renderItem={({ item: visit }) => {
-          const severity = visit.rows.reduce<Severity | null>(
-            (worst, r) =>
-              r.severity && (!worst || RANK[r.severity] > RANK[worst])
-                ? r.severity
-                : worst,
-            null,
-          );
-          const blocked = visit.rows.some(r =>
-            r.kind === 'lookup' ? r.event.blocked : r.connection.blocked,
-          );
+          const severity = maxSeverity(visit.rows.map(r => r.severity));
+          const blocked = visit.rows.some(rowBlocked);
           // The IP request says the most (address, port, data); else DNS.
           const ip = visit.rows.find(r => r.kind === 'connection');
           if (ip && ip.kind === 'connection') {
@@ -227,13 +175,7 @@ export default function ActivityScreen({
           }
           const first = visit.rows[0];
           if (first.kind !== 'lookup') return null;
-          const types = [
-            ...new Set(
-              visit.rows.map(r => (r.kind === 'lookup' ? r.event.type : '')),
-            ),
-          ]
-            .sort()
-            .join(', ');
+          const types = lookupTypes(visit.rows);
           return (
             <FeedItem
               severity={severity}

@@ -36,10 +36,8 @@ import java.util.concurrent.TimeUnit
  * is recorded with the app that made it (and blocked or sent on to the DNS
  * server of the real network).
  *
- * In "all connections" mode ([MonitorOptions.captureAll]) every other packet
- * comes through the VPN too, and [Forwarder] carries the connections while
- * recording them. In "lookups only" mode only the DNS address is routed into
- * the VPN, and all other traffic goes out as usual.
+ * Every other packet comes through the VPN too, and [Forwarder] carries the
+ * connections while recording them.
  */
 class DnsVpnService : VpnService() {
   private var tunnel: ParcelFileDescriptor? = null
@@ -63,13 +61,6 @@ class DnsVpnService : VpnService() {
     if (intent?.action == ACTION_PAUSE) {
       BlockStore.pauseFromNotification(intent.getLongExtra(EXTRA_UNTIL, 0))
       refreshNotification()
-      return START_STICKY
-    }
-    if (intent?.action == ACTION_RESTART) {
-      if (tunnel != null) {
-        closeTunnel()
-        startUp()
-      }
       return START_STICKY
     }
     if (tunnel == null) startUp()
@@ -96,8 +87,7 @@ class DnsVpnService : VpnService() {
     BlockStore.init(this)
     MonitorOptions.load(this)
     Alerts.init(this)
-    val captureAll = MonitorOptions.captureAll
-    showNotification(captureAll)
+    showNotification()
     val pfd =
       try {
         val builder =
@@ -115,14 +105,7 @@ class DnsVpnService : VpnService() {
           // Metered only when the real network is.
           builder.setMetered(false)
         }
-        if (captureAll) {
-          builder.addRoute("0.0.0.0", 0).addRoute("::", 0)
-        } else {
-          // A VPN with no IPv6 route makes Android block all IPv6 traffic
-          // (so it can't leak around the VPN). One unused IPv6 route stops
-          // that, and the phone's IPv6 traffic goes out as usual.
-          builder.addRoute(DNS_ADDRESS, 32).addRoute(UNUSED_ROUTE_V6, 128)
-        }
+        builder.addRoute("0.0.0.0", 0).addRoute("::", 0)
         builder.establish()
       } catch (e: Exception) {
         Log.e(TAG, "Could not start the VPN", e)
@@ -137,8 +120,7 @@ class DnsVpnService : VpnService() {
     tunnel = pfd
     output = FileOutputStream(pfd.fileDescriptor)
     workers = Executors.newFixedThreadPool(8)
-    forwarder = if (captureAll) Forwarder(forwarderHost) else null
-    Status.capturing = captureAll
+    forwarder = Forwarder(forwarderHost)
     Status.running = true
     Status.startedAt = System.currentTimeMillis()
     Status.lastError = null
@@ -198,7 +180,7 @@ class DnsVpnService : VpnService() {
 
   private fun handlePacket(buffer: ByteArray, length: Int) {
     val packet = UdpPacket.parse(buffer, length)
-    // Lookups, to NetScan's DNS address or (when capturing) any server.
+    // Lookups, to NetScan’s DNS address or any other DNS server.
     val question = packet?.takeIf { it.dstPort == 53 }?.let { DnsMessage.parseQuestion(it.payload) }
     if (packet == null || question == null) {
       forwarder?.submit(buffer.copyOf(length))
@@ -401,7 +383,7 @@ class DnsVpnService : VpnService() {
     return upstreamCache
   }
 
-  private fun showNotification(captureAll: Boolean) {
+  private fun showNotification() {
     val nm = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       nm.createNotificationChannel(
@@ -411,7 +393,7 @@ class DnsVpnService : VpnService() {
         },
       )
     }
-    val notification = buildNotification(captureAll)
+    val notification = buildNotification()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
       startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
     } else {
@@ -430,7 +412,7 @@ class DnsVpnService : VpnService() {
     // The ticker also saves the totals once counting goes quiet.
     AllTime.save()
     try {
-      val notification = buildNotification(Status.capturing)
+      val notification = buildNotification()
       val key = notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString() +
         notification.actions?.size
       if (key == lastNotification) return
@@ -445,7 +427,7 @@ class DnsVpnService : VpnService() {
    * Shown while the service is active: what passes through it, blocking, the
    * headline numbers since it started, and buttons.
    */
-  private fun buildNotification(captureAll: Boolean): Notification {
+  private fun buildNotification(): Notification {
     val now = System.currentTimeMillis()
     val policy = BlockStore.policy
     val blocking =
@@ -457,9 +439,9 @@ class DnsVpnService : VpnService() {
     val since = Status.startedAt
     val apps = HashSet<Int>()
     val (lookups, lookupsBlocked) = EventLog.countSince(since, apps)
-    val totals = if (captureAll) ConnectionLog.totalsSince(since, apps) else null
+    val totals = ConnectionLog.totalsSince(since, apps)
     apps.remove(UID_UNKNOWN)
-    val blocked = lookupsBlocked + (totals?.blocked ?: 0)
+    val blocked = lookupsBlocked + totals.blocked
     val title = "NetScan service active"
 
     val builder = notificationBuilder()
@@ -483,12 +465,8 @@ class DnsVpnService : VpnService() {
       // Collapsed: one line. Expanded: the headline numbers.
       builder.setContentText("$blocking · ${count(blocked, "blocked", "blocked")} · ${count(apps.size, "app")}")
       val traffic =
-        if (totals != null) {
-          "${count(lookups + totals.connections, "request")} from ${count(apps.size, "app")} since ${clock(since)} · " +
-            "↑ ${bytes(totals.bytesOut)} ↓ ${bytes(totals.bytesIn)}"
-        } else {
-          "${count(apps.size, "app")} seen since ${clock(since)}"
-        }
+        "${count(lookups + totals.connections, "request")} from ${count(apps.size, "app")} since ${clock(since)} · " +
+          "↑ ${bytes(totals.bytesOut)} ↓ ${bytes(totals.bytesIn)}"
       builder.setStyle(
         Notification.BigTextStyle().bigText(
           "$blocking · ${count(blocked, "blocked", "blocked")}\n" +
@@ -496,9 +474,7 @@ class DnsVpnService : VpnService() {
         ),
       )
     } else {
-      val what =
-        if (captureAll) "Every app's requests pass through NetScan"
-        else "Every app's DNS requests pass through NetScan"
+      val what = "Every app's requests pass through NetScan"
       builder.setContentText(blocking).setStyle(Notification.BigTextStyle().bigText("$blocking\n$what"))
     }
     // Android shows at most three buttons.
@@ -546,14 +522,11 @@ class DnsVpnService : VpnService() {
     @Volatile var lastError: String? = null
     @Volatile var upstream: List<String> = emptyList()
     @Volatile var privateDnsStrict = false
-    /** Capturing all connections (not only lookups). */
-    @Volatile var capturing = false
   }
 
   companion object {
     private const val TAG = "NetScanVpn"
     const val ACTION_STOP = "com.netscan.STOP"
-    const val ACTION_RESTART = "com.netscan.RESTART"
     const val ACTION_PAUSE = "com.netscan.PAUSE_BLOCKING"
     private const val EXTRA_UNTIL = "until"
     private const val REFRESH_S = 5L
@@ -576,7 +549,6 @@ class DnsVpnService : VpnService() {
     private const val VPN_ADDRESS = "10.111.222.1"
     private const val DNS_ADDRESS = "10.111.222.2"
     private const val VPN_ADDRESS_V6 = "fd00:6e73::1"
-    private const val UNUSED_ROUTE_V6 = "fd00:6e73::2"
     private const val FALLBACK_DNS = "1.1.1.1"
     private const val CHANNEL_ID = "monitoring"
     private const val NOTIFICATION_ID = 1
@@ -589,11 +561,6 @@ class DnsVpnService : VpnService() {
 
     fun stop(context: Context) {
       context.startService(Intent(context, DnsVpnService::class.java).setAction(ACTION_STOP))
-    }
-
-    /** Applies a new mode: stops the VPN and starts it again. */
-    fun restart(context: Context) {
-      context.startService(Intent(context, DnsVpnService::class.java).setAction(ACTION_RESTART))
     }
   }
 }

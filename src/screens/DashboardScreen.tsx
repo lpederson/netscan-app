@@ -151,11 +151,9 @@ export default function DashboardScreen({
           </View>
           <Text style={[styles.statusDetail, { color: colors.muted }]}>
             {running && status?.startedAt
-              ? `Started ${timeAgo(status.startedAt)}. ${
-                  status.capturing
-                    ? 'Every request from every app'
-                    : 'Every DNS request by every app'
-                } passes through NetScan, is recorded and can be blocked.`
+              ? `Started ${timeAgo(
+                  status.startedAt,
+                )}. Every request from every app passes through NetScan, is recorded and can be blocked.`
               : 'Start the service to see which servers your apps contact and to block them.'}
           </Text>
           {status?.privateDnsStrict && running ? (

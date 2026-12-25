@@ -7,7 +7,6 @@ beforeEach(() => {
 });
 
 it('reads status, events and apps from the native module', async () => {
-  expect(NetScan.isAvailable()).toBe(true);
   expect(await NetScan.getStatus()).toMatchObject({
     available: true,
     running: false,
@@ -48,19 +47,14 @@ it('reads changed connections and saves monitor options', async () => {
   native.getConnections.mockResolvedValueOnce('{}');
   expect(await NetScan.getConnections(3)).toEqual({ flows: [], seq: 3 });
   await NetScan.setMonitorOptions({
-    mode: 'dns',
     reverseDns: false,
     autoStart: true,
     alerts: true,
     notificationStats: true,
   });
-  expect(native.__state.options).toMatchObject({
-    mode: 'dns',
-    reverseDns: false,
-  });
+  expect(native.__state.options).toMatchObject({ reverseDns: false });
   expect(await NetScan.getStatus()).toMatchObject({
-    mode: 'dns',
-    capturing: false,
+    reverseDns: false,
     openConnections: 1,
   });
 });
@@ -108,7 +102,6 @@ describe('without the native module (iOS)', () => {
   });
 
   it('reports monitoring as unavailable and does nothing', async () => {
-    expect(NetScan.isAvailable()).toBe(false);
     expect((await NetScan.getStatus()).available).toBe(false);
     expect(await NetScan.startMonitoring()).toBe(false);
     expect(await NetScan.getEvents(0)).toEqual([]);
@@ -119,7 +112,6 @@ describe('without the native module (iOS)', () => {
     await expect(NetScan.setWatchList([])).resolves.toBeUndefined();
     await expect(
       NetScan.setMonitorOptions({
-        mode: 'all',
         reverseDns: true,
         autoStart: true,
         alerts: true,
