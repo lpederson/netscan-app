@@ -10,6 +10,7 @@ import { STORAGE_NAME } from '../src/storage/launchState';
 import {
   appInfo,
   connection,
+  hasLabel,
   hasText,
   lookup,
   native,
@@ -64,9 +65,8 @@ async function unmount(app: Renderer) {
 
 test('lists blocked lookups and connections, newest first', async () => {
   const app = await renderApp();
-  await pressText(app, 'Blocked requests ›');
+  await pressLabel(app, 'Blocked: 3');
   expect(hasText(app, '3 blocked')).toBe(true);
-  expect(hasText(app, /^2 lookups · 1 connection/)).toBe(true);
   // Most blocked: the tracker, tried by both apps.
   expect(hasText(app, '2× · 2 apps')).toBe(true);
 
@@ -83,8 +83,6 @@ test('lists blocked lookups and connections, newest first', async () => {
   expect(hasText(app, 'www.news.example')).toBe(false);
   expect(hasText(app, /Address 203\.0\.113\.9/)).toBe(true);
 
-  await pressText(app, 'Connections');
-  expect(texts(app).filter(t => t === 't.appsflyer.com')).toHaveLength(1);
   await pressText(app, '203.0.113.9');
   expect(hasText(app, /203\.0\.113\.9/)).toBe(true);
   await unmount(app);
@@ -141,7 +139,7 @@ test('repeats of one blocked request show as one row with a count', async () => 
   ];
   native.__state.connections = [];
   const app = await renderApp();
-  await pressText(app, 'Blocked requests ›');
+  await pressLabel(app, 'Blocked: 6');
   expect(hasText(app, '6 blocked')).toBe(true);
   expect(texts(app).filter(t => t === 'app-measurement.com')).toHaveLength(
     // Once under "Blocked most", then the two rows.
@@ -165,11 +163,16 @@ test('the dashboard sums past what the history keeps', async () => {
     since: new Date(2026, 11, 1, 12).getTime(),
   };
   const app = await renderApp();
-  expect(hasText(app, (123_456).toLocaleString())).toBe(true);
-  expect(hasText(app, (54_321).toLocaleString())).toBe(true);
+  // 123,456 DNS + 54,321 IP requests.
+  expect(hasLabel(app, `Requests: ${(177_777).toLocaleString()}`)).toBe(true);
   expect(hasText(app, '42')).toBe(true);
-  expect(hasText(app, `${(4_321).toLocaleString()} blocked`)).toBe(true);
-  expect(hasText(app, /^Totals since 1 Dec\. Details are kept/)).toBe(true);
+  expect(hasLabel(app, `Blocked: ${(4_321).toLocaleString()}`)).toBe(true);
+  expect(
+    hasText(
+      app,
+      /^Totals since 1 Dec\. Details are kept for recent requests only\.$/,
+    ),
+  ).toBe(true);
   expect(hasText(app, /3\.0 GB/)).toBe(true);
   await unmount(app);
 });
@@ -186,7 +189,7 @@ test('with nothing trimmed, the dashboard has no totals note', async () => {
     since: Date.now(),
   };
   const app = await renderApp();
-  expect(hasText(app, '3 blocked')).toBe(true);
+  expect(hasLabel(app, 'Blocked: 3')).toBe(true);
   expect(hasText(app, /^Totals since/)).toBe(false);
   await unmount(app);
 });
@@ -219,6 +222,6 @@ test('a name blocked on connection (no new lookup) shows as blocked', async () =
     .findAll(n => typeof n.props.children === 'string')
     .map(n => n.props.children);
   expect(inRow).toContain('BLOCKED');
-  expect(hasText(app, /1 connection blocked/)).toBe(true);
+  expect(hasText(app, /· 1 blocked/)).toBe(true);
   await unmount(app);
 });

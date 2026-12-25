@@ -9,9 +9,11 @@ import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import { STORAGE_NAME } from '../src/storage/launchState';
 import {
   appInfo,
+  hasLabel,
   hasText,
   lookup,
   native,
+  openTile,
   poll,
   pressLabel,
   pressText,
@@ -177,7 +179,7 @@ describe('with recorded lookups', () => {
 
   test('the activity feed shows the latest lookups', async () => {
     const app = await renderApp();
-    await pressText(app, 'Live activity ›');
+    await openTile(app, 'Requests');
     expect(hasText(app, 'sync.notes.example')).toBe(true);
     expect(hasText(app, /· Notes · A · not found$/)).toBe(true);
     await pressLabel(app, 'Show: Flagged');
@@ -202,7 +204,7 @@ describe('with recorded lookups', () => {
         };
       });
     const app = await renderApp();
-    await pressText(app, 'Live activity ›');
+    await openTile(app, 'Requests');
     expect(hasText(app, 'Activity')).toBe(true);
     let handled: ReturnType<Handler> | undefined;
     await ReactTestRenderer.act(async () => {
@@ -253,5 +255,24 @@ test('settings change the appearance', async () => {
   ).toBe('dark');
   await pressText(app, 'Use system setting');
   expect(setColorScheme).toHaveBeenLastCalledWith('unspecified');
+  await unmount(app);
+});
+
+test('the dashboard waits for the first numbers instead of showing zeros', async () => {
+  await skipWelcome();
+  native.__state.events = [lookup(10200, 'www.news.example')];
+  native.__state.apps = { 10200: appInfo(10200, 'News') };
+  let release!: () => void;
+  const held = new Promise<void>(resolve => (release = resolve));
+  const real = native.getEvents.getMockImplementation();
+  native.getEvents.mockImplementationOnce(async (...args: unknown[]) => {
+    await held;
+    return real(...args);
+  });
+  const app = await renderApp();
+  expect(hasText(app, 'Requests ›')).toBe(false);
+  await ReactTestRenderer.act(async () => release());
+  expect(hasText(app, 'Requests ›')).toBe(true);
+  expect(hasLabel(app, 'Requests: 1')).toBe(true);
   await unmount(app);
 });

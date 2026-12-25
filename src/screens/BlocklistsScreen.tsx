@@ -123,8 +123,8 @@ export default function BlocklistsScreen({ onBack }: { onBack: () => void }) {
         />
         <Text style={[styles.intro, { color: colors.muted }]}>
           Lists are downloaded to the phone and checked there; nothing about
-          your lookups is sent anywhere. Your rules can allow anything a list
-          blocks.
+          your DNS requests is sent anywhere. Your rules can allow anything a
+          list blocks.
         </Text>
 
         <SectionTitle>Lists</SectionTitle>

@@ -17,8 +17,12 @@ import type { Severity } from '../analysis/rules';
 import { useNetScan } from '../state/NetScanContext';
 import { useColors } from '../theme';
 
-/** The feed shows this many of the latest lookups. */
+/** The feed shows this many rows. */
 const FEED_SIZE = 300;
+/** Requests read to fill the feed (several can share a row). */
+const SCAN_SIZE = FEED_SIZE * 4;
+/** Requests for one name by one app this close together share a row. */
+const GROUP_MS = 10_000;
 
 type Row =
   | {
@@ -36,23 +40,64 @@ type Row =
       severity: Severity | null;
     };
 
+const RANK: Record<Severity, number> = { low: 1, medium: 2, high: 3 };
+
+const rowName = (row: Row) =>
+  row.kind === 'lookup'
+    ? normalize(row.event.domain)
+    : normalize(connectionTitle(row.connection));
+const rowTime = (row: Row) =>
+  row.kind === 'lookup' ? row.event.time : row.connection.time;
+const rowUid = (row: Row) =>
+  row.kind === 'lookup' ? row.event.uid : row.connection.uid;
+
+/** One visit: the DNS and IP requests an app made for one name. */
+export type Visit = {
+  key: string;
+  /** Newest first. */
+  rows: Row[];
+  oldest: number;
+};
+
+/**
+ * Groups requests (newest first) by app and name, when each is within
+ * [GROUP_MS] of the next: an A, an AAAA and the IP request that follows them
+ * become one row.
+ */
+export function groupVisits(rows: Row[], limit: number): Visit[] {
+  const visits: Visit[] = [];
+  const open = new Map<string, Visit>();
+  for (const row of rows) {
+    const key = `${rowUid(row)} ${rowName(row)}`;
+    const time = rowTime(row);
+    const visit = open.get(key);
+    if (visit && visit.oldest - time <= GROUP_MS) {
+      visit.rows.push(row);
+      visit.oldest = time;
+      continue;
+    }
+    if (visits.length === limit) break;
+    const fresh = { key: row.key, rows: [row], oldest: time };
+    visits.push(fresh);
+    open.set(key, fresh);
+  }
+  return visits;
+}
+
 export default function ActivityScreen({
   onBack,
   onOpenApp,
   onOpenAddress,
-  initialView = 'lookups',
   initialShow = 'all',
 }: {
   onBack: () => void;
   onOpenApp: (uid: number) => void;
   onOpenAddress: (ip: string, uid: number) => void;
-  initialView?: 'lookups' | 'connections';
   initialShow?: 'all' | 'flagged' | 'blocked';
 }) {
   const colors = useColors();
   const { events, connections, report } = useNetScan();
   const [show, setShow] = useState(initialShow);
-  const [view, setView] = useState(initialView);
 
   const lookup = useMemo(() => {
     const map = new Map<string, { label: string; domain: DomainReport }>();
@@ -69,77 +114,68 @@ export default function ActivityScreen({
     return { domains: map, addresses, labels };
   }, [report]);
 
-  const feed = useMemo((): Row[] => {
+  // DNS and IP requests in one feed, newest first.
+  const feed = useMemo((): Visit[] => {
     const rows: Row[] = [];
-    if (view === 'connections') {
-      for (
-        let i = connections.length - 1;
-        i >= 0 && rows.length < FEED_SIZE;
-        i--
-      ) {
-        const c = connections[i];
-        const address = lookup.addresses.get(`${c.uid} ${c.ip}`);
+    let e = events.length - 1;
+    let c = connections.length - 1;
+    while ((e >= 0 || c >= 0) && rows.length < SCAN_SIZE) {
+      const takeEvent =
+        c < 0 || (e >= 0 && events[e].time >= connections[c].time);
+      if (takeEvent) {
+        const event = events[e--];
+        const found = lookup.domains.get(
+          `${event.uid} ${normalize(event.domain)}`,
+        );
+        const severity =
+          found && !found.domain.trusted ? found.domain.severity : null;
+        if (
+          show === 'all' ||
+          (show === 'flagged' && severity) ||
+          (show === 'blocked' && event.blocked)
+        ) {
+          rows.push({
+            kind: 'lookup',
+            key: `l${event.id}`,
+            event,
+            label:
+              found?.label ?? lookup.labels.get(event.uid) ?? 'Unknown app',
+            severity,
+          });
+        }
+      } else {
+        const connection = connections[c--];
+        const address = lookup.addresses.get(
+          `${connection.uid} ${connection.ip}`,
+        );
         const severity = address && !address.trusted ? address.severity : null;
         if (
           show === 'all' ||
           (show === 'flagged' && severity) ||
-          (show === 'blocked' && c.blocked)
+          (show === 'blocked' && connection.blocked)
         ) {
           rows.push({
             kind: 'connection',
-            key: `c${c.id}`,
-            connection: c,
-            label: lookup.labels.get(c.uid) ?? 'Unknown app',
+            key: `c${connection.id}`,
+            connection,
+            label: lookup.labels.get(connection.uid) ?? 'Unknown app',
             severity,
           });
         }
       }
-      return rows;
     }
-    for (let i = events.length - 1; i >= 0 && rows.length < FEED_SIZE; i--) {
-      const event = events[i];
-      const found = lookup.domains.get(
-        `${event.uid} ${normalize(event.domain)}`,
-      );
-      const severity =
-        found && !found.domain.trusted ? found.domain.severity : null;
-      if (
-        show === 'all' ||
-        (show === 'flagged' && severity) ||
-        (show === 'blocked' && event.blocked)
-      ) {
-        rows.push({
-          kind: 'lookup',
-          key: `l${event.id}`,
-          event,
-          label: found?.label ?? 'Unknown app',
-          severity,
-        });
-      }
-    }
-    return rows;
-  }, [events, connections, lookup, show, view]);
+    return groupVisits(rows, FEED_SIZE);
+  }, [events, connections, lookup, show]);
 
   return (
     <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
       <FlatList
         contentContainerStyle={styles.content}
         data={feed}
-        keyExtractor={row => row.key}
+        keyExtractor={visit => visit.key}
         ListHeaderComponent={
           <>
             <Header title="Activity" onBack={onBack} />
-            <View style={styles.filter}>
-              <Segmented
-                label="View"
-                options={[
-                  { value: 'lookups', label: 'Lookups' },
-                  { value: 'connections', label: 'Connections' },
-                ]}
-                value={view}
-                onChange={setView}
-              />
-            </View>
             <View style={styles.filter}>
               <Segmented
                 label="Show"
@@ -158,40 +194,57 @@ export default function ActivityScreen({
           <Text style={[styles.empty, { color: colors.muted }]}>
             {show === 'blocked'
               ? 'Nothing blocked yet.'
-              : view === 'lookups'
-              ? 'No lookups yet.'
-              : 'No connections yet. They are recorded while the service is active in “All connections” mode (Settings).'}
+              : show === 'flagged'
+              ? 'Nothing flagged yet.'
+              : 'No requests yet. They are recorded while the service is active.'}
           </Text>
         }
-        renderItem={({ item }) =>
-          item.kind === 'connection' ? (
+        renderItem={({ item: visit }) => {
+          const severity = visit.rows.reduce<Severity | null>(
+            (worst, r) =>
+              r.severity && (!worst || RANK[r.severity] > RANK[worst])
+                ? r.severity
+                : worst,
+            null,
+          );
+          const blocked = visit.rows.some(r =>
+            r.kind === 'lookup' ? r.event.blocked : r.connection.blocked,
+          );
+          // The IP request says the most (address, port, data); else DNS.
+          const ip = visit.rows.find(r => r.kind === 'connection');
+          if (ip && ip.kind === 'connection') {
+            const c = ip.connection;
+            return (
+              <FeedItem
+                severity={severity}
+                title={connectionTitle(c)}
+                struck={blocked}
+                tag={blocked ? 'BLOCKED' : c.end === null ? 'OPEN' : null}
+                meta={connectionMeta(c, ip.label)}
+                onPress={() => onOpenAddress(c.ip, c.uid)}
+              />
+            );
+          }
+          const first = visit.rows[0];
+          if (first.kind !== 'lookup') return null;
+          const types = [
+            ...new Set(
+              visit.rows.map(r => (r.kind === 'lookup' ? r.event.type : '')),
+            ),
+          ]
+            .sort()
+            .join(', ');
+          return (
             <FeedItem
-              severity={item.severity}
-              title={connectionTitle(item.connection)}
-              struck={!!item.connection.blocked}
-              tag={
-                item.connection.blocked
-                  ? 'BLOCKED'
-                  : item.connection.end === null
-                  ? 'OPEN'
-                  : null
-              }
-              meta={connectionMeta(item.connection, item.label)}
-              onPress={() =>
-                onOpenAddress(item.connection.ip, item.connection.uid)
-              }
+              severity={severity}
+              title={first.event.domain}
+              struck={blocked}
+              tag={blocked ? 'BLOCKED' : null}
+              meta={lookupMeta({ ...first.event, type: types }, first.label)}
+              onPress={() => onOpenApp(first.event.uid)}
             />
-          ) : (
-            <FeedItem
-              severity={item.severity}
-              title={item.event.domain}
-              struck={!!item.event.blocked}
-              tag={item.event.blocked ? 'BLOCKED' : null}
-              meta={lookupMeta(item.event, item.label)}
-              onPress={() => onOpenApp(item.event.uid)}
-            />
-          )
-        }
+          );
+        }}
       />
     </SafeAreaView>
   );

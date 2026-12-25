@@ -13,6 +13,7 @@ import {
   hasText,
   lookup,
   native,
+  openTile,
   poll,
   pressLabel,
   pressText,
@@ -64,15 +65,15 @@ async function unmount(app: Renderer) {
 it('shows connections on the dashboard and lists addresses', async () => {
   const app = await renderApp();
   expect(
-    hasText(app, /Every connection from every app passes through NetScan/),
+    hasText(app, /Every request from every app passes through NetScan/),
   ).toBe(true);
-  expect(hasText(app, 'Connections ›')).toBe(true);
-  expect(hasText(app, 'Flagged addresses ›')).toBe(true);
+  expect(hasText(app, 'Requests ›')).toBe(true);
+  expect(hasText(app, 'Flagged ›')).toBe(true);
   // Flashlight went straight to an address on an odd port.
   expect(hasText(app, 'Flashlight')).toBe(true);
 
-  await pressText(app, 'Addresses ›');
-  expect(hasText(app, /2 addresses · 2 connections/)).toBe(true);
+  await pressText(app, 'Data ›');
+  expect(hasText(app, /2 addresses · 2 requests/)).toBe(true);
   // The flagged one first, named by reverse DNS.
   const all = texts(app);
   expect(all.indexOf('host9.example.net')).toBeLessThan(
@@ -87,21 +88,21 @@ it('shows connections on the dashboard and lists addresses', async () => {
 
 it('picks up new and changed connections as they come', async () => {
   const app = await renderApp();
-  await pressText(app, 'Addresses ›');
+  await pressText(app, 'Data ›');
   const open = native.__state.connections[1];
   native.__state.connections = [
     changed(open, { bytesOut: 5 * 1024 * 1024, end: Date.now() }),
     connection(10200, '198.51.100.4', { lookup: 'img.news.example' }),
   ];
   await poll();
-  expect(hasText(app, /3 addresses · 3 connections/)).toBe(true);
+  expect(hasText(app, /3 addresses · 3 requests/)).toBe(true);
   expect(hasText(app, /↑ 5.0 MB/)).toBe(true);
   await unmount(app);
 });
 
 it('shows an address and blocks it', async () => {
   const app = await renderApp();
-  await pressText(app, 'Addresses ›');
+  await pressText(app, 'Data ›');
   await pressLabel(app, 'host9.example.net');
   expect(hasText(app, '203.0.113.9')).toBe(true);
   expect(hasText(app, 'Connects straight to an address')).toBe(true);
@@ -138,7 +139,7 @@ it('trusts the site of a flagged address', async () => {
     connection(10200, '2.2.2.2', { sni: 'abcd.ngrok-free.app' }),
   ];
   const app = await renderApp();
-  await pressText(app, 'Addresses ›');
+  await pressText(app, 'Data ›');
   await pressLabel(app, 'abcd.ngrok-free.app');
   expect(hasText(app, /sent by the app/)).toBe(true);
   await pressText(app, 'Trust ngrok-free.app');
@@ -149,8 +150,8 @@ it('trusts the site of a flagged address', async () => {
 it('says when an address is unknown', async () => {
   native.__state.connections = [];
   const app = await renderApp();
-  await pressText(app, 'Addresses ›');
-  expect(hasText(app, /No connections yet/)).toBe(true);
+  await pressText(app, 'Data ›');
+  expect(hasText(app, /No requests yet/)).toBe(true);
   await unmount(app);
 });
 
@@ -160,9 +161,18 @@ it('shows connections in the activity feed', async () => {
       blocked: 'Your rule: block 203.0.113.0/24',
     }),
   );
+  // A DNS request with no IP request after it.
+  native.__state.events.push(
+    lookup(10200, 'cdn.news.example', { type: 'AAAA' }),
+    lookup(10200, 'cdn.news.example', { type: 'A' }),
+  );
   const app = await renderApp();
-  await pressText(app, 'Live activity ›');
-  await pressText(app, 'Connections');
+  await openTile(app, 'Requests');
+  // DNS and IP requests in one feed; a name's DNS and IP requests share a row.
+  expect(texts(app).filter(t => t === 'www.news.example')).toHaveLength(1);
+  expect(hasText(app, /News · 93\.184\.216\.34 TCP 443/)).toBe(true);
+  expect(texts(app).filter(t => t === 'cdn.news.example')).toHaveLength(1);
+  expect(hasText(app, /News · A, AAAA$/)).toBe(true);
   expect(hasText(app, 'host9.example.net')).toBe(true);
   expect(hasText(app, /203.0.113.9 TCP 4444/)).toBe(true);
   expect(hasText(app, 'OPEN')).toBe(true);
@@ -177,26 +187,17 @@ it('shows connections in the activity feed', async () => {
   await unmount(app);
 });
 
-it('switches between capturing everything and lookups only', async () => {
+it('settings has no DNS/IP mode switch, and its toggles save', async () => {
   const app = await renderApp();
   await pressLabel(app, 'Settings');
-  expect(hasText(app, /All traffic goes through NetScan/)).toBe(true);
-  await pressText(app, 'Lookups only');
-  expect(native.setMonitorOptions).toHaveBeenCalledWith(
-    JSON.stringify({
-      mode: 'dns',
-      reverseDns: true,
-      autoStart: true,
-      alerts: true,
-      notificationStats: true,
-    }),
+  expect(hasText(app, 'DNS only')).toBe(false);
+  expect(hasText(app, /It sees every DNS request and every TCP and UDP/)).toBe(
+    true,
   );
-  expect(hasText(app, /Only lookups go through NetScan/)).toBe(true);
-  expect(hasText(app, /restarts the service/)).toBe(true);
-  expect(switchValue(app, 'Look up names of addresses')).toBe(true);
-  await toggle(app, 'Look up names of addresses', false);
+  expect(switchValue(app, 'Find names for addresses')).toBe(true);
+  await toggle(app, 'Find names for addresses', false);
   expect(native.__state.options).toMatchObject({
-    mode: 'dns',
+    mode: 'all',
     reverseDns: false,
     autoStart: true,
   });
@@ -311,25 +312,27 @@ it('each dashboard number opens what it counts', async () => {
   expect(hasText(app, 'News')).toBe(false);
   await pressLabel(app, 'Back');
 
-  await open('Lookups');
+  await open('Requests');
   expect(hasText(app, 'Activity')).toBe(true);
-  expect(isOn('View: Lookups')).toBe(true);
+  expect(isOn('Show: All')).toBe(true);
+  expect(hasText(app, 'www.news.example')).toBe(true);
+  expect(hasText(app, 'host9.example.net')).toBe(true);
   await pressLabel(app, 'Back');
 
-  await open('Flagged domains');
+  // Flagged domains and flagged addresses together.
+  await open('Flagged');
   expect(isOn('Show: Flagged')).toBe(true);
   expect(hasText(app, 'abcd.ngrok-free.app')).toBe(true);
+  expect(hasText(app, 'host9.example.net')).toBe(true);
   expect(hasText(app, 'www.news.example')).toBe(false);
   await pressLabel(app, 'Back');
 
-  await open('Connections');
-  expect(isOn('View: Connections')).toBe(true);
-  expect(hasText(app, 'host9.example.net')).toBe(true);
+  await open('Data');
+  expect(hasText(app, 'Addresses')).toBe(true);
+  expect(isOn('Show: All')).toBe(true);
   await pressLabel(app, 'Back');
 
-  await open('Flagged addresses');
-  expect(isOn('Show: Flagged')).toBe(true);
-  expect(hasText(app, 'host9.example.net')).toBe(true);
-  expect(hasText(app, 'www.news.example')).toBe(false);
+  await open('Blocked');
+  expect(hasText(app, /^\d+ blocked$|^Nothing blocked yet$/)).toBe(true);
   await unmount(app);
 });

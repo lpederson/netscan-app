@@ -5,6 +5,7 @@ import AppRow from '../components/AppRow';
 import { Button, Card, Header, SectionTitle } from '../components/ui';
 import {
   clockTime,
+  formatBytes,
   formatTraffic,
   plural,
   shortDate,
@@ -12,11 +13,7 @@ import {
 } from '../format';
 import * as NetScan from '../native/netscan';
 import { useBlocking } from '../state/BlockingContext';
-import {
-  MAX_CONNECTIONS,
-  MAX_EVENTS,
-  useNetScan,
-} from '../state/NetScanContext';
+import { useNetScan } from '../state/NetScanContext';
 import { useColors } from '../theme';
 
 /** Apps shown on the dashboard; the rest are under All apps. */
@@ -35,10 +32,7 @@ export default function DashboardScreen({
   onOpenBlocked: () => void;
   onOpenApps: (flagged?: boolean) => void;
   onOpenApp: (uid: number) => void;
-  onOpenActivity: (
-    view?: 'lookups' | 'connections',
-    show?: 'all' | 'flagged' | 'blocked',
-  ) => void;
+  onOpenActivity: (show?: 'all' | 'flagged' | 'blocked') => void;
   onOpenAddresses: (show?: 'all' | 'flagged' | 'blocked') => void;
   onOpenSettings: () => void;
 }) {
@@ -77,48 +71,45 @@ export default function DashboardScreen({
     sums.connections > report.totalConnections;
 
   // Each number opens the screen that lists what it counts.
-  const stats: {
+  type Stat = {
     label: string;
-    value: number;
-    alert?: boolean;
+    value: string;
+    detail?: string;
+    /** Coloured when above zero. */
+    alert?: 'danger' | 'severity';
+    count: number;
     open: () => void;
-  }[] = [
-    { label: 'Apps seen', value: sums.apps, open: () => onOpenApps() },
+  };
+  const stat = (
+    label: string,
+    count: number,
+    open: () => void,
+    alert?: Stat['alert'],
+  ): Stat => ({ label, value: count.toLocaleString(), count, open, alert });
+  const stats: Stat[] = [
+    stat('Apps seen', sums.apps, () => onOpenApps()),
+    stat('Requests', sums.lookups + sums.connections, () => onOpenActivity()),
     {
-      label: 'Lookups',
-      value: sums.lookups,
-      open: () => onOpenActivity('lookups'),
+      label: 'Data',
+      value: formatBytes(sums.bytesOut + sums.bytesIn),
+      detail: formatTraffic(sums.bytesOut, sums.bytesIn),
+      count: 0,
+      open: () => onOpenAddresses(),
     },
-    {
-      label: 'Suspicious apps',
-      value: report.flaggedApps,
-      alert: true,
-      open: () => onOpenApps(true),
-    },
-    {
-      label: 'Flagged domains',
-      value: report.flaggedDomains,
-      alert: true,
-      open: () => onOpenActivity('lookups', 'flagged'),
-    },
+    stat(
+      'Suspicious apps',
+      report.flaggedApps,
+      () => onOpenApps(true),
+      'severity',
+    ),
+    stat(
+      'Flagged',
+      report.flaggedDomains + report.flaggedAddresses,
+      () => onOpenActivity('flagged'),
+      'severity',
+    ),
+    stat('Blocked', sums.blocked, onOpenBlocked, 'danger'),
   ];
-  // Connections are recorded in "All connections" mode.
-  const showConnections = sums.connections > 0 || status?.mode !== 'dns';
-  if (showConnections) {
-    stats.push(
-      {
-        label: 'Connections',
-        value: sums.connections,
-        open: () => onOpenActivity('connections'),
-      },
-      {
-        label: 'Flagged addresses',
-        value: report.flaggedAddresses,
-        alert: true,
-        open: () => onOpenAddresses('flagged'),
-      },
-    );
-  }
 
   return (
     <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
@@ -162,15 +153,15 @@ export default function DashboardScreen({
             {running && status?.startedAt
               ? `Started ${timeAgo(status.startedAt)}. ${
                   status.capturing
-                    ? 'Every connection from every app'
-                    : 'Every lookup by every app'
+                    ? 'Every request from every app'
+                    : 'Every DNS request by every app'
                 } passes through NetScan, is recorded and can be blocked.`
               : 'Start the service to see which servers your apps contact and to block them.'}
           </Text>
           {status?.privateDnsStrict && running ? (
             <Text style={[styles.warning, { color: colors.severity.medium }]}>
-              Private DNS is set to a provider in Android settings, so most
-              lookups bypass NetScan. Set Settings › Network › Private DNS to
+              Private DNS is set to a provider in Android settings, so most DNS
+              requests bypass NetScan. Set Settings › Network › Private DNS to
               Off or Automatic while the service is active.
             </Text>
           ) : null}
@@ -215,65 +206,53 @@ export default function DashboardScreen({
         </Card>
 
         <View style={styles.grid}>
-          {stats.map(stat => (
+          {stats.map(item => (
             <Card
-              key={stat.label}
+              key={item.label}
               style={styles.stat}
-              onPress={stat.open}
-              accessibilityLabel={`${stat.label}: ${stat.value}`}
+              onPress={item.open}
+              accessibilityLabel={`${item.label}: ${item.detail ?? item.value}`}
             >
               <Text style={[styles.statLabel, { color: colors.muted }]}>
-                {stat.label} ›
+                {item.label} ›
               </Text>
               <Text
                 style={[
                   styles.statValue,
                   {
                     color:
-                      stat.alert && stat.value > 0
-                        ? colors.severity.high
+                      item.alert && item.count > 0
+                        ? item.alert === 'danger'
+                          ? colors.danger
+                          : colors.severity.high
                         : colors.text,
                   },
                 ]}
               >
-                {stat.value.toLocaleString()}
+                {item.value}
               </Text>
+              {item.detail ? (
+                <Text style={[styles.statDetail, { color: colors.muted }]}>
+                  {item.detail}
+                </Text>
+              ) : null}
             </Card>
           ))}
         </View>
 
         {trimmed && totals ? (
           <Text style={[styles.totalsNote, { color: colors.muted }]}>
-            Totals since {shortDate(totals.since)}. Details are kept for the
-            latest {MAX_EVENTS.toLocaleString()} lookups and{' '}
-            {MAX_CONNECTIONS.toLocaleString()} connections.
+            Totals since {shortDate(totals.since)}. Details are kept for recent
+            requests only.
           </Text>
         ) : null}
 
         <Card onPress={onOpenBlocking} accessibilityLabel="Blocking">
-          <View style={styles.blockingRow}>
-            <Text style={[styles.linkText, { color: colors.text }]}>
-              Blocking ›
-            </Text>
-            <Text
-              style={[
-                styles.blockedCount,
-                {
-                  color: sums.blocked > 0 ? colors.danger : colors.muted,
-                },
-              ]}
-            >
-              {plural(sums.blocked, 'blocked', 'blocked')}
-            </Text>
-          </View>
+          <Text style={[styles.linkText, { color: colors.text }]}>
+            Blocking ›
+          </Text>
           <Text style={[styles.statusDetail, { color: colors.muted }]}>
             {blockSummary}
-          </Text>
-        </Card>
-
-        <Card onPress={onOpenBlocked} style={styles.link}>
-          <Text style={[styles.linkText, { color: colors.text }]}>
-            Blocked requests ›
           </Text>
         </Card>
 
@@ -299,23 +278,6 @@ export default function DashboardScreen({
         <Card onPress={() => onOpenApps()} style={styles.link}>
           <Text style={[styles.linkText, { color: colors.text }]}>
             All apps ›
-          </Text>
-        </Card>
-        {showConnections && (
-          <Card onPress={() => onOpenAddresses()} style={styles.link}>
-            <View style={styles.blockingRow}>
-              <Text style={[styles.linkText, { color: colors.text }]}>
-                Addresses ›
-              </Text>
-              <Text style={[styles.traffic, { color: colors.muted }]}>
-                {formatTraffic(sums.bytesOut, sums.bytesIn)}
-              </Text>
-            </View>
-          </Card>
-        )}
-        <Card onPress={() => onOpenActivity()} style={styles.link}>
-          <Text style={[styles.linkText, { color: colors.text }]}>
-            Live activity ›
           </Text>
         </Card>
       </ScrollView>
@@ -351,13 +313,7 @@ const styles = StyleSheet.create({
   stat: { width: '48.5%' },
   statLabel: { fontSize: 14 },
   statValue: { marginTop: 6, fontSize: 26, fontWeight: '600' },
+  statDetail: { marginTop: 2, fontSize: 12 },
   link: { marginTop: 4 },
   linkText: { fontSize: 17, fontWeight: '600' },
-  blockingRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  blockedCount: { fontSize: 15, fontWeight: '600' },
-  traffic: { fontSize: 14 },
 });

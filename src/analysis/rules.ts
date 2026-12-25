@@ -241,7 +241,7 @@ export function classifyDomain(
       severity: 'high',
       title: 'Tor hidden service',
       detail:
-        'The app tried to look up a Tor address. That only makes sense inside Tor; outside it, it suggests software trying to reach a hidden server.',
+        'The app asked for a Tor address. That only makes sense inside Tor; outside it, it suggests software trying to reach a hidden server.',
     });
   }
 
@@ -275,7 +275,7 @@ export function classifyDomain(
       severity: 'medium',
       title: 'Unusually long name',
       detail:
-        'Very long names can carry data hidden inside the lookup itself (DNS tunnelling), a way to sneak data out that most firewalls miss.',
+        'Very long names can carry data hidden inside the DNS request itself (DNS tunnelling), a way to sneak data out that most firewalls miss.',
     });
   }
 

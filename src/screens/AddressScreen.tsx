@@ -24,7 +24,7 @@ import { useColors } from '../theme';
 
 const SOURCE: Record<NameSource, string> = {
   sni: 'sent by the app',
-  lookup: 'looked up',
+  lookup: 'from DNS',
   ptr: 'reverse DNS',
 };
 
@@ -100,7 +100,7 @@ function AddressBlocking({
         )}
       </View>
       <Text style={[styles.line, { color: colors.muted }]}>
-        Blocks new connections to this address
+        Blocks new requests to this address
         {blocking.settings.enabled ? '' : ' (when blocking is on)'}. Sites often
         share addresses: to block a site, block its domain instead.
       </Text>
@@ -137,7 +137,7 @@ export default function AddressScreen({
         <View style={styles.content}>
           <Header title={ip} onBack={onBack} />
           <Text style={{ color: colors.muted }}>
-            No connections to this address recorded.
+            No requests to this address recorded.
           </Text>
         </View>
       </SafeAreaView>
@@ -171,8 +171,8 @@ export default function AddressScreen({
           </Text>
           {address.names.length === 0 ? (
             <Text style={[styles.line, { color: colors.muted }]}>
-              No name: no lookup gave this address, no name was sent, and it has
-              no reverse-DNS name (yet).
+              No name: no DNS request gave this address, no name was sent, and
+              it has no reverse-DNS name (yet).
             </Text>
           ) : (
             address.names.map(n => (
@@ -191,7 +191,7 @@ export default function AddressScreen({
             {serviceText(address.protocols, address.ports, 20)}
           </Text>
           <Text style={[styles.line, { color: colors.muted }]}>
-            {plural(address.connections, 'connection')}
+            {plural(address.connections, 'request')}
             {address.open > 0 ? ` (${address.open} open)` : ''} ·{' '}
             {formatTraffic(address.bytesOut, address.bytesIn)}
           </Text>
@@ -254,7 +254,7 @@ export default function AddressScreen({
           </>
         )}
 
-        <SectionTitle>Recent connections</SectionTitle>
+        <SectionTitle>Recent requests</SectionTitle>
         <Card>
           {recent.map(c => (
             <View

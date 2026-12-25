@@ -7,9 +7,11 @@ import org.json.JSONObject
 object MonitorOptions {
   private const val PREFS = "netscan-monitor"
 
-  /** Route all traffic through NetScan (true), or only DNS lookups. */
-  @Volatile var captureAll = true
-    private set
+  /**
+   * Route all traffic through NetScan. Always on: the "DNS only" mode was
+   * removed, and a saved choice of it is ignored.
+   */
+  const val captureAll = true
   /** Look up the reverse-DNS names of addresses. */
   @Volatile var reverseDns = true
     private set
@@ -25,7 +27,6 @@ object MonitorOptions {
 
   fun load(context: Context) {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    captureAll = prefs.getString("mode", "all") == "all"
     reverseDns = prefs.getBoolean("reverseDns", true)
     autoStart = prefs.getBoolean("autoStart", true)
     alerts = prefs.getBoolean("alerts", true)
@@ -41,13 +42,11 @@ object MonitorOptions {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("wantRunning", on).apply()
   }
 
-  /** Saves {"mode": "all"|"dns", "reverseDns": bool, "autoStart": bool}; true if the mode changed. */
+  /** Saves {"reverseDns": bool, "autoStart": bool, ...}; false: nothing needs a restart. */
   fun save(context: Context, json: String): Boolean {
     val o = JSONObject(json)
-    val mode = if (o.optString("mode", "all") == "dns") "dns" else "all"
-    val changed = (mode == "all") != captureAll
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-      .putString("mode", mode)
+      .remove("mode")
       .putBoolean("reverseDns", o.optBoolean("reverseDns", true))
       .putBoolean("autoStart", o.optBoolean("autoStart", true))
       .putBoolean("alerts", o.optBoolean("alerts", true))
@@ -56,9 +55,8 @@ object MonitorOptions {
     notificationStats = o.optBoolean("notificationStats", true)
     alerts = o.optBoolean("alerts", true)
     autoStart = o.optBoolean("autoStart", true)
-    captureAll = mode == "all"
     reverseDns = o.optBoolean("reverseDns", true)
     HostNames.reverseEnabled = reverseDns
-    return changed
+    return false
   }
 }

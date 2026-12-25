@@ -210,7 +210,7 @@ function judgeAddress(
       severity: unusual.length > 0 ? 'medium' : 'low',
       title: 'Connects straight to an address',
       detail:
-        'No lookup gave this address and no server name was sent, so the app had it built in or got it some other way. Normal for some services (games, calls); also how malware reaches servers that have no name to block.',
+        'No DNS request gave this address and no server name was sent, so the app had it built in or got it some other way. Normal for some services (games, calls); also how malware reaches servers that have no name to block.',
     });
   }
   if (unusual.length > 0) {
@@ -226,7 +226,7 @@ function judgeAddress(
     findings.push({
       rule: 'plain-http',
       severity: 'low',
-      title: 'Unencrypted connection',
+      title: 'Unencrypted traffic',
       detail:
         'Data to this server (port 80) is not encrypted: anyone on the network can read or change it.',
     });
@@ -242,7 +242,7 @@ function ownDns(how: string): Finding {
     rule: 'own-dns',
     severity: 'low',
     title: 'Uses its own DNS server',
-    detail: `This app sends lookups to a server of its own choosing (${how}) instead of the phone's. That gets around filters on your network and the phone, and some of its lookups may be hidden from NetScan.`,
+    detail: `This app sends its DNS requests to a server of its own choosing (${how}) instead of the phone's. That gets around filters on your network and the phone, and some of its requests may be hidden from NetScan.`,
   };
 }
 

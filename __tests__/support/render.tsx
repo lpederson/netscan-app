@@ -83,6 +83,31 @@ export async function pressText(renderer: Renderer, text: string) {
   await ReactTestRenderer.act(async () => target.props.onPress());
 }
 
+/** Opens the dashboard tile with this name (its label is "Name: count"). */
+export async function openTile(renderer: Renderer, name: string) {
+  const tile = renderer.root.findAll(
+    node =>
+      typeof node.props.onPress === 'function' &&
+      typeof node.props.accessibilityLabel === 'string' &&
+      node.props.accessibilityLabel.startsWith(`${name}: `),
+  )[0];
+  if (!tile) {
+    throw new Error(`No dashboard tile ${name}`);
+  }
+  await ReactTestRenderer.act(async () => tile.props.onPress());
+}
+
+/** Whether something pressable has this accessibility label. */
+export function hasLabel(renderer: Renderer, label: string): boolean {
+  return renderer.root
+    .findAll(
+      node =>
+        typeof node.props.onPress === 'function' &&
+        node.props.accessibilityLabel === label,
+    )
+    .some(Boolean);
+}
+
 export async function pressLabel(renderer: Renderer, label: string) {
   const targets = renderer.root.findAll(
     node =>

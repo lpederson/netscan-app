@@ -66,7 +66,7 @@ export const CATEGORIES: Category[] = [
   {
     id: 'tor',
     title: 'Tor gateways',
-    description: 'Relays to hidden servers, and lookups of .onion addresses.',
+    description: 'Relays to hidden servers, and requests for .onion addresses.',
     severity: 'high',
     entries: () => [...fromTable(TOR_GATEWAYS), { pattern: 'onion', name: '.onion' }],
   },

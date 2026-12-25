@@ -168,7 +168,7 @@ export default function BlockingScreen({
               </View>
             ))}
           <Text style={[styles.note, { color: colors.muted }]}>
-            {plural(report.totalBlocked, 'lookup')} blocked in the recorded
+            {plural(report.totalBlocked, 'request')} blocked in the recorded
             history.
           </Text>
         </Card>
@@ -259,10 +259,10 @@ export default function BlockingScreen({
           <Text style={{ color: colors.text }}>All blocked requests ›</Text>
         </Card>
 
-        <SectionTitle>Blocked lookups get</SectionTitle>
+        <SectionTitle>Blocked DNS requests get</SectionTitle>
         <Card>
           <Segmented
-            label="Blocked lookups get"
+            label="Blocked DNS requests get"
             options={[
               { value: 'nxdomain', label: 'No such domain' },
               { value: 'null', label: 'Address 0.0.0.0' },
@@ -323,9 +323,9 @@ export default function BlockingScreen({
         </Card>
 
         <Text style={[styles.footer, { color: colors.muted }]}>
-          Blocking works on lookups, so it can’t stop apps that use their own
-          encrypted DNS or connect to addresses directly. New blocks apply as
-          apps look names up again, usually within a minute.
+          Blocking works on DNS requests, so it can’t stop apps that use their
+          own encrypted DNS or connect to addresses directly. New blocks apply
+          as apps look names up again, usually within a minute.
         </Text>
       </ScrollView>
     </SafeAreaView>

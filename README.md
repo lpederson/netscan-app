@@ -8,10 +8,9 @@ Built with React Native 0.88 (the layout follows `../react-native-demo`). It run
 
 NetScan starts a **local VPN** using Android's `VpnService`, which needs no root. Nothing leaves the phone through it: the "VPN" is NetScan itself, on the phone, and traffic goes on to the internet from there as usual. It is never decrypted or sent anywhere else. It names a made-up address (`10.111.222.2`) as the phone's DNS server, so every app's lookups reach NetScan.
 
-There are two modes (Settings › Service):
+Every packet goes through the VPN. NetScan records each lookup, and each TCP and UDP connection: the app, the address and port, the bytes each way, and the server name. (An earlier "lookups only" mode was removed; a saved choice of it is ignored.)
 
-- **All connections** (the default): every packet goes through the VPN. NetScan records each TCP and UDP connection: the app, the address and port, the bytes each way, and the server name.
-- **Lookups only:** only the DNS address is routed into the VPN, and other traffic bypasses NetScan entirely. Lighter, but connections straight to an address are not seen.
+In the app, lookups and connections are both just **requests** ("DNS request" and "IP request" only where the difference matters).
 
 ```
 app ──lookup "api.example.com"──▶ NetScan ──▶ the network's real DNS server
@@ -62,7 +61,9 @@ When an app contacts a stalkerware vendor, a location data broker, an IP logger,
 
 ### The dashboard
 
-Each number opens what it counts: apps, suspicious apps, lookups, flagged domains, connections, flagged addresses. NetScan keeps the details of the latest 20,000 lookups and 5,000 connections, but the dashboard's totals (apps, lookups, connections, blocked, data) count everything since the history was last cleared (`AllTime.kt`, saved in `totals.json`).
+Six numbers, each opening what it counts: apps seen, requests (lookups and connections together, in the activity feed), data (the addresses), suspicious apps, flagged (domains and addresses, in the activity feed) and blocked (the Blocked requests list). The screens wait for the first numbers to load, so they don't flash zeros. NetScan keeps the details of the latest 20,000 lookups and 5,000 connections, but the dashboard's totals count everything since the history was last cleared (`AllTime.kt`, saved in `totals.json`).
+
+The activity feed shows lookups and connections together, newest first, and can show only flagged or blocked ones. An app's lookups of a name and its connection to it within 10 seconds share one row.
 
 ### The service and its notification
 
@@ -71,7 +72,7 @@ Everything NetScan sees and blocks passes through its service, a VPN on the phon
 While it's active, a notification shows:
 
 - whether blocking is on or paused, and how much was blocked;
-- how many apps, connections and lookups, and the data sent and received, since the service started;
+- how many requests from how many apps, and the data sent and received, since the service started;
 - buttons: **Pause 15 min** (or **Resume blocking**), **Show blocked**, and **Stop service**.
 
 A pause from the notification also shows in the app. The numbers can be turned off in Settings › Service. On the lock screen the notification only says the service is active. If notifications are off for NetScan, the dashboard offers to turn them on.
@@ -84,10 +85,10 @@ Open **Blocking** on the dashboard. Blocked lookups get NetScan's own answer: "n
 - **Unmask disguised trackers:** also block names that turn out to be aliases (CNAMEs) of blocked ones.
 - **Blocklists:** subscribe to HaGeZi or StevenBlack lists, or add your own over https (hosts files, plain domain lists and `||domain^` lists). They're downloaded and checked on the phone, up to 500,000 domains each.
 - **Your rules:** block or always allow a domain (exactly or with its subdomains), an address (`203.0.113.7`) or a network (`203.0.113.0/24`, `2001:db8::/32`), for all apps or for one. From an app's screen: block one domain or address for that app or everywhere, block all its trackers, or **cut off the app** (block every lookup and connection it makes).
-- **Blocking connections** (in "All connections" mode): a connection to a blocked address is refused at once (TCP gets a reset; UDP is dropped). A connection whose server name (SNI) is blocked is cut before anything reaches the server. A name only known from a lookup can _allow_ a connection but never block one, because many sites can share one address. The exception is QUIC (HTTP/3), whose server name is hidden: QUIC to an address the app looked up for a blocked name is refused, and the app retries over TCP, where the real name is checked. When your settings change, open connections that are now blocked are cut, so a new rule takes effect at once, even for apps that kept the address cached.
+- **Blocking connections:** a connection to a blocked address is refused at once (TCP gets a reset; UDP is dropped). A connection whose server name (SNI) is blocked is cut before anything reaches the server. A name only known from a lookup can _allow_ a connection but never block one, because many sites can share one address. The exception is QUIC (HTTP/3), whose server name is hidden: QUIC to an address the app looked up for a blocked name is refused, and the app retries over TCP, where the real name is checked. When your settings change, open connections that are now blocked are cut, so a new rule takes effect at once, even for apps that kept the address cached.
 - **Which wins:** your rules for one app, then your rules for all apps, then trusted sites, then categories, then blocklists. Within a level, a more specific domain wins; on a tie, allowing wins.
 - **Pause** for 5 minutes, 30 minutes or an hour, or switch blocking off. **Export and import** your settings as text.
-- **Blocked requests** (on the dashboard, on the Blocking screen, and in the notification) lists every blocked lookup and connection, newest first, with why it was blocked, plus the servers blocked most. The same request from one app within a minute shows as one row with a count (×10). The activity feed also marks blocked lookups and can show only those. Blocked lookups don't count as "domains that don't exist" when judging apps.
+- **Blocked requests** (on the dashboard, on the Blocking screen, and in the notification) lists every blocked lookup and connection, newest first, with why it was blocked, plus the servers blocked most. The same request from one app within a minute shows as one row with a count (×10). The activity feed also marks blocked requests and can show only those. Blocked lookups don't count as "domains that don't exist" when judging apps.
 
 The settings live in JavaScript (`src/blocking/`, `src/state/BlockingContext.tsx`). They are compiled into rules and handed to the native blocker (`BlockStore.kt`, `BlockPolicy.kt`), which saves them so blocking keeps working while NetScan is closed. `decide.ts` mirrors `BlockPolicy.kt` so the app can show why something is blocked; both are tested against [shared/block-policy-cases.json](shared/block-policy-cases.json).
 
@@ -97,8 +98,7 @@ The settings live in JavaScript (`src/blocking/`, `src/state/BlockingContext.tsx
 - **Pings** are carried (through Android's unprivileged ping sockets) and recorded, but Android can't say which app sent them, so they show as "Unknown app". Other ICMP isn't carried.
 - QUIC (HTTP/3) encrypts its server name, so QUIC connections are named from lookups and reverse DNS only.
 - A new block on a domain applies when an app next looks the name up, usually within a minute. Address and server-name blocks apply to the next connection.
-- In "lookups only" mode it misses apps that use their own encrypted DNS (some browsers, with "secure DNS") or connect straight to IP addresses.
-- **Private DNS** (Settings › Network › Private DNS) set to a provider hostname sends lookups around NetScan. Set it to _Off_ or _Automatic_ while the service is active. The dashboard warns you when it detects this. When capturing all connections, the connections themselves are still seen.
+- **Private DNS** (Settings › Network › Private DNS) set to a provider hostname sends lookups around NetScan. Set it to _Off_ or _Automatic_ while the service is active. The dashboard warns you when it detects this. The connections themselves are still seen.
 - Android allows one VPN at a time, so turning on another VPN stops NetScan.
 - On Android 9 and older, lookups can't be tied to apps (they show as "Unknown app").
 

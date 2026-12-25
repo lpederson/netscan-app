@@ -38,7 +38,7 @@ export default function AddressesScreen({
             <Header title="Addresses" onBack={onBack} />
             <Text style={[styles.summary, { color: colors.muted }]}>
               {plural(report.addresses.length, 'address', 'addresses')} ·{' '}
-              {plural(report.totalConnections, 'connection')} ·{' '}
+              {plural(report.totalConnections, 'request')} ·{' '}
               {formatTraffic(report.bytesOut, report.bytesIn)}
             </Text>
             <View style={styles.filter}>
@@ -58,7 +58,7 @@ export default function AddressesScreen({
         ListEmptyComponent={
           <Text style={[styles.empty, { color: colors.muted }]}>
             {report.totalConnections === 0
-              ? 'No connections yet. Connections are recorded while the service is active in “All connections” mode (Settings).'
+              ? 'No requests yet. They are recorded while the service is active.'
               : 'None.'}
           </Text>
         }

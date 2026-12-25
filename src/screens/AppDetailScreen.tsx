@@ -146,10 +146,9 @@ function DomainRow({ domain, app }: { domain: DomainReport; app: AppRef }) {
           )}
         </View>
         <Text style={[styles.meta, { color: colors.muted }]}>
-          {plural(domain.lookups, 'lookup')} · {timeAgo(domain.lastSeen)}
-          {domain.blocked > 0 ? ` · ${domain.blocked} blocked` : ''}
-          {domain.blockedConnections > 0
-            ? ` · ${plural(domain.blockedConnections, 'connection')} blocked`
+          {plural(domain.lookups, 'request')} · {timeAgo(domain.lastSeen)}
+          {domain.blocked + domain.blockedConnections > 0
+            ? ` · ${domain.blocked + domain.blockedConnections} blocked`
             : ''}
           {domain.missing > 0 ? ` · ${domain.missing} not found` : ''}
         </Text>
@@ -295,12 +294,9 @@ export default function AppDetailScreen({
                 Installed from: {installSource(app.info)}
               </Text>
               <Text style={[styles.detailLine, { color: colors.muted }]}>
-                {plural(app.lookups, 'lookup')}
+                {plural(app.lookups + app.connections, 'request')}
                 {app.connections > 0
-                  ? `, ${plural(
-                      app.connections,
-                      'connection',
-                    )} (${formatTraffic(app.bytesOut, app.bytesIn)})`
+                  ? ` (${formatTraffic(app.bytesOut, app.bytesIn)})`
                   : ''}
                 , last {timeAgo(app.lastSeen)}
               </Text>
@@ -314,7 +310,7 @@ export default function AppDetailScreen({
                 <Card>
                   <ToggleRow
                     label="Cut off this app"
-                    detail="Block every lookup and connection it makes. Its internet stops working; your allow rules for it still apply."
+                    detail="Block all its requests. Its internet stops working; your allow rules for it still apply."
                     value={blocking.isQuarantined(app.uid)}
                     onChange={on =>
                       blocking.setAppQuarantined(app.uid, app.label, on)
@@ -337,8 +333,8 @@ export default function AppDetailScreen({
                     {app.blocked > 0
                       ? `${plural(
                           app.blocked,
-                          'lookup or connection',
-                          'lookups and connections',
+                          'request',
+                          'requests',
                         )} by this app blocked so far.`
                       : 'Nothing blocked for this app yet. Open a domain or address below to block it.'}
                   </Text>

@@ -7,15 +7,15 @@ import { useColors } from '../theme';
 const POINTS = [
   {
     title: 'See who your apps talk to',
-    body: 'Every time an app connects to a server, it first looks up the server’s name. NetScan records each lookup and which app made it.',
+    body: 'Every time an app connects to a server, it first asks DNS for the server’s address. NetScan records each DNS request and which app made it.',
   },
   {
     title: 'Spot suspicious behaviour',
-    body: 'Lookups are checked against known trackers, location-data brokers, stalkerware and servers malware favours, and for patterns malware leaves.',
+    body: 'DNS requests are checked against known trackers, location-data brokers, stalkerware and servers malware favours, and for patterns malware leaves.',
   },
   {
     title: 'Stays on your phone',
-    body: 'NetScan uses Android’s VPN feature only to see lookups on the phone itself. Nothing is sent to anyone, and your other traffic is untouched.',
+    body: 'NetScan uses Android’s VPN feature only to see DNS requests on the phone itself. Nothing is sent to anyone, and your other traffic is untouched.',
   },
 ];
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,7 +8,7 @@ import {
   connectionTitle,
   lookupMeta,
 } from '../components/FeedItem';
-import { Card, Header, Segmented, SectionTitle } from '../components/ui';
+import { Card, Header, SectionTitle } from '../components/ui';
 import type { Connection, LookupEvent } from '../native/netscan';
 import { useBlocking } from '../state/BlockingContext';
 import { useNetScan } from '../state/NetScanContext';
@@ -81,7 +81,6 @@ export default function BlockedScreen({
   const colors = useColors();
   const { events, connections, report, status } = useNetScan();
   const { settings } = useBlocking();
-  const [show, setShow] = useState<'all' | 'lookups' | 'connections'>('all');
 
   const labels = useMemo(
     () => new Map(report.apps.map(a => [a.uid, a.label])),
@@ -113,9 +112,6 @@ export default function BlockedScreen({
     return rows.sort((a, b) => b.time - a.time);
   }, [events, connections]);
 
-  const lookups = all.filter(r => r.kind === 'lookup').length;
-  const blockedConnections = all.length - lookups;
-
   /** The servers blocked most often, and how many apps tried them. */
   const top = useMemo(() => {
     const counts = new Map<string, { count: number; apps: Set<number> }>();
@@ -131,18 +127,7 @@ export default function BlockedScreen({
       .slice(0, 5);
   }, [all]);
 
-  const list = useMemo(
-    () =>
-      mergeRepeats(
-        all.filter(
-          r =>
-            show === 'all' ||
-            (show === 'lookups' ? r.kind === 'lookup' : r.kind !== 'lookup'),
-        ),
-        LIST_SIZE,
-      ),
-    [all, show],
-  );
+  const list = useMemo(() => mergeRepeats(all, LIST_SIZE), [all]);
 
   let note: string | null = null;
   if (!settings.enabled) {
@@ -167,11 +152,7 @@ export default function BlockedScreen({
                   : `${all.length} blocked`}
               </Text>
               <Text style={[styles.detail, { color: colors.muted }]}>
-                {`${lookups} ${
-                  lookups === 1 ? 'lookup' : 'lookups'
-                } · ${blockedConnections} ${
-                  blockedConnections === 1 ? 'connection' : 'connections'
-                }, of what NetScan has kept.`}
+                Of the requests NetScan has kept.
               </Text>
               {note ? (
                 <Text
@@ -203,25 +184,12 @@ export default function BlockedScreen({
                 </Card>
               </>
             )}
-            <View style={styles.filter}>
-              <Segmented
-                label="Show"
-                options={[
-                  { value: 'all', label: 'All' },
-                  { value: 'lookups', label: 'Lookups' },
-                  { value: 'connections', label: 'Connections' },
-                ]}
-                value={show}
-                onChange={setShow}
-              />
-            </View>
+            {all.length > 0 && <SectionTitle>Latest</SectionTitle>}
           </>
         }
         ListEmptyComponent={
           <Text style={[styles.empty, { color: colors.muted }]}>
-            {all.length === 0
-              ? 'When NetScan blocks a lookup or a connection, it shows here.'
-              : 'None of this kind.'}
+            When NetScan blocks a request, it shows here.
           </Text>
         }
         renderItem={({ item: group }) => {
@@ -272,11 +240,5 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   topName: { flexShrink: 1, fontSize: 15 },
-  filter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginVertical: 8,
-  },
   empty: { marginTop: 24, textAlign: 'center' },
 });

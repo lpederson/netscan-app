@@ -9,9 +9,11 @@ import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import { STORAGE_NAME } from '../src/storage/launchState';
 import {
   appInfo,
+  hasLabel,
   hasText,
   lookup,
   native,
+  openTile,
   pressLabel,
   pressText,
   renderApp,
@@ -304,8 +306,8 @@ test('the activity feed marks and filters blocked lookups', async () => {
     }),
   );
   const app = await renderApp();
-  expect(hasText(app, '1 blocked')).toBe(true);
-  await pressText(app, 'Live activity ›');
+  expect(hasLabel(app, 'Blocked: 1')).toBe(true);
+  await openTile(app, 'Requests');
   expect(hasText(app, 'BLOCKED')).toBe(true);
   expect(hasText(app, /News · A · Blocklist: StevenBlack Unified hosts$/)).toBe(
     true,

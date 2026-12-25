@@ -263,8 +263,8 @@ export function buildReport(
       findings.push({
         rule: 'many-missing-domains',
         severity: 'high',
-        title: 'Many lookups of domains that don’t exist',
-        detail: `${missing} of the ${domains.length} domains this app looked up don't exist. Malware that generates server names tries many until one answers.`,
+        title: 'Many DNS requests for sites that don’t exist',
+        detail: `${missing} of the ${domains.length} domains this app requested don't exist. Malware that generates server names tries many until one answers.`,
       });
     }
 
@@ -297,7 +297,7 @@ export function buildReport(
         severity: 'low',
         title: 'App could not be identified',
         detail:
-          'Android did not say which app made these lookups or connections (Android 9 and older never does).',
+          'Android did not say which app made these requests (Android 9 and older never does).',
       });
     }
 

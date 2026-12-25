@@ -32,6 +32,8 @@ export const MAX_CONNECTIONS = 5_000;
 
 type NetScanState = {
   status: MonitorStatus | null;
+  /** True once the first read of the monitor has finished. */
+  loaded: boolean;
   events: LookupEvent[];
   /** Oldest first. */
   connections: Connection[];
@@ -65,6 +67,7 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
   );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   const lastId = useRef(0);
   const lastSeq = useRef(0);
@@ -132,6 +135,7 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
       console.warn('Could not read the monitor', e);
     } finally {
       polling.current = false;
+      setLoaded(true);
     }
   }, []);
 
@@ -255,6 +259,7 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       status,
+      loaded,
       events,
       connections,
       report,
@@ -270,6 +275,7 @@ export function NetScanProvider({ children }: { children: ReactNode }) {
     }),
     [
       status,
+      loaded,
       events,
       connections,
       report,

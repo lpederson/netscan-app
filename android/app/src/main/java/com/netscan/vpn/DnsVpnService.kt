@@ -102,7 +102,7 @@ class DnsVpnService : VpnService() {
       try {
         val builder =
           Builder()
-            .setSession(if (captureAll) "NetScan (all connections)" else "NetScan (lookups)")
+            .setSession("NetScan")
             .addAddress(VPN_ADDRESS, 32)
             .addAddress(VPN_ADDRESS_V6, 128)
             .addDnsServer(DNS_ADDRESS)
@@ -220,7 +220,7 @@ class DnsVpnService : VpnService() {
       forward(packet, question, uid, time)
     } catch (e: Exception) {
       Log.e(TAG, "Could not forward a lookup of ${question.name}", e)
-      Status.lastError = "Could not forward a lookup: ${e.message}"
+      Status.lastError = "Could not forward a DNS request: ${e.message}"
     }
   }
 
@@ -460,7 +460,7 @@ class DnsVpnService : VpnService() {
     val totals = if (captureAll) ConnectionLog.totalsSince(since, apps) else null
     apps.remove(UID_UNKNOWN)
     val blocked = lookupsBlocked + (totals?.blocked ?: 0)
-    val title = if (captureAll) "NetScan service active · all connections" else "NetScan service active · lookups only"
+    val title = "NetScan service active"
 
     val builder = notificationBuilder()
       .setSmallIcon(R.drawable.ic_shield)
@@ -484,22 +484,21 @@ class DnsVpnService : VpnService() {
       builder.setContentText("$blocking · ${count(blocked, "blocked", "blocked")} · ${count(apps.size, "app")}")
       val traffic =
         if (totals != null) {
-          "${count(totals.connections, "connection")} from ${count(apps.size, "app")} · " +
+          "${count(lookups + totals.connections, "request")} from ${count(apps.size, "app")} since ${clock(since)} · " +
             "↑ ${bytes(totals.bytesOut)} ↓ ${bytes(totals.bytesIn)}"
         } else {
-          "${count(apps.size, "app")} seen"
+          "${count(apps.size, "app")} seen since ${clock(since)}"
         }
       builder.setStyle(
         Notification.BigTextStyle().bigText(
           "$blocking · ${count(blocked, "blocked", "blocked")}\n" +
-            "$traffic\n" +
-            "${count(lookups, "lookup")} since ${clock(since)}",
+            traffic,
         ),
       )
     } else {
       val what =
-        if (captureAll) "Every app's connections pass through NetScan"
-        else "Every app's lookups pass through NetScan"
+        if (captureAll) "Every app's requests pass through NetScan"
+        else "Every app's DNS requests pass through NetScan"
       builder.setContentText(blocking).setStyle(Notification.BigTextStyle().bigText("$blocking\n$what"))
     }
     // Android shows at most three buttons.

@@ -44,7 +44,7 @@ export default function AddressRow({
           {address.local ? ' · local network' : ''}
         </Text>
         <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>
-          {plural(address.connections, 'connection')}
+          {plural(address.connections, 'request')}
           {address.open > 0 ? ` (${address.open} open)` : ''} ·{' '}
           {formatTraffic(address.bytesOut, address.bytesIn)} ·{' '}
           {timeAgo(address.lastSeen)}

@@ -93,16 +93,19 @@ export function FeedItem({
           >
             {title}
           </Text>
-          {tag ? (
-            <Tag
-              text={tag}
-              color={tag === 'BLOCKED' ? colors.danger : colors.good}
-            />
-          ) : null}
           {count > 1 ? (
             <Text style={[styles.count, { color: colors.muted }]}>
               ×{count}
             </Text>
+          ) : null}
+          {tag ? (
+            // Pushed to the right edge, so tags line up down the list.
+            <View style={styles.tag}>
+              <Tag
+                text={tag}
+                color={tag === 'BLOCKED' ? colors.danger : colors.good}
+              />
+            </View>
           ) : null}
         </View>
         <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>
@@ -129,4 +132,5 @@ const styles = StyleSheet.create({
   struck: { textDecorationLine: 'line-through' },
   meta: { marginTop: 2, fontSize: 12 },
   count: { fontSize: 13, fontWeight: '600' },
+  tag: { marginLeft: 'auto', paddingLeft: 6 },
 });

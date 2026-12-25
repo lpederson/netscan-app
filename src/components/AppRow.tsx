@@ -23,7 +23,8 @@ export default function AppRow({
         <SeverityBadge severity={app.severity} />
       </View>
       <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>
-        {plural(app.lookups, 'lookup')} · {plural(app.domains.length, 'domain')}
+        {plural(app.lookups + app.connections, 'request')} ·{' '}
+        {plural(app.domains.length, 'domain')}
         {flagged > 0 ? ` · ${flagged} flagged` : ''} · {timeAgo(app.lastSeen)}
       </Text>
       {app.domains[0]?.severity && !app.domains[0].trusted ? (
