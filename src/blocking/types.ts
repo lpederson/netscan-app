@@ -10,7 +10,8 @@ export type CategoryId =
   | 'telegram-bot'
   | 'tracker'
   | 'ip-lookup'
-  | 'risky-tld';
+  | 'risky-tld'
+  | 'long-name';
 
 /** A rule the user made. */
 export type UserRule = {
@@ -45,7 +46,8 @@ export type Blocklist = {
 export type BlockResponse = 'nxdomain' | 'null';
 
 export type BlockSettings = {
-  version: 1;
+  /** 2: presets include the long-name category. */
+  version: 2;
   /** The master switch. */
   enabled: boolean;
   /** Blocking is paused until this time (ms since the epoch); 0: not paused. */
@@ -72,6 +74,12 @@ export type NativeRule = {
   reason: string;
   /** The user rule it came from (ignored by the native side). */
   ruleId?: string;
+  /**
+   * Matches unusually long names (isLongName) instead of `pattern`, which is
+   * then "". Never names under `exceptDomains` (or their subdomains).
+   */
+  longName?: boolean;
+  exceptDomains?: string[];
 };
 
 /** What the native blocker gets (see BlockStore.kt). */

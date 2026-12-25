@@ -22,6 +22,22 @@ import {
   type ListEntry,
 } from './lists';
 
+/** A label this long, or a whole name this long, can carry hidden data. */
+export const LONG_LABEL = 50;
+export const LONG_NAME = 140;
+
+/**
+ * Whether a name is long enough to smuggle data in (DNS tunnelling). The
+ * blocking category "Unusually long names" uses the same test, as does
+ * BlockPolicy.kt.
+ */
+export function isLongName(domain: string): boolean {
+  return (
+    domain.length >= LONG_NAME ||
+    domain.split('.').some(label => label.length >= LONG_LABEL)
+  );
+}
+
 export type Severity = 'low' | 'medium' | 'high';
 
 export const SEVERITY_RANK: Record<Severity, number> = {
@@ -268,8 +284,7 @@ export function classifyDomain(
     });
   }
 
-  const longestLabel = Math.max(...domain.split('.').map(l => l.length));
-  if (!noisy && (longestLabel >= 50 || domain.length >= 140)) {
+  if (!noisy && isLongName(domain)) {
     findings.push({
       rule: 'long-name',
       severity: 'medium',

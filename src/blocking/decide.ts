@@ -1,5 +1,6 @@
 import { networkContains, parseIp, parseNetwork } from '../analysis/addresses';
 import { normalize } from '../analysis/domains';
+import { isLongName } from '../analysis/rules';
 import type { Decision, NativeConfig, NativeRule } from './types';
 
 /**
@@ -103,6 +104,14 @@ function appliesTo(rule: NativeRule, uid: number, packages: string[]) {
 
 /** A domain rule for `name` (an address rule never matches a name). */
 function nameMatches(rule: NativeRule, name: string): boolean {
+  if (rule.longName) {
+    return (
+      isLongName(name) &&
+      !(rule.exceptDomains ?? []).some(
+        d => name === d || name.endsWith(`.${d}`),
+      )
+    );
+  }
   return (
     rule.pattern !== '*' &&
     parseNetwork(rule.pattern) === null &&

@@ -219,3 +219,29 @@ it('recognises presets', () => {
   }
   expect(matchingPreset(['tracker'], false)).toBeNull();
 });
+
+it('the long-name category blocks what the long-name flag flags', () => {
+  const config = compileConfig(settings({ categories: ['long-name'] }));
+  const long = `${'x'.repeat(60)}.t.example.com`;
+  expect(decide(config, long, 10200, [])).toEqual({
+    block: true,
+    reason: 'Unusually long names',
+    ruleId: undefined,
+  });
+  expect(decide(config, 'www.example.com', 10200, [])).toBeNull();
+  // Busy infrastructure with long generated names is spared, as by the flag.
+  expect(
+    decide(config, `${'x'.repeat(60)}.cloudfront.net`, 10200, []),
+  ).toBeNull();
+  // Connections: only by the name the app sent.
+  expect(
+    decideConnection(config, '198.51.100.1', [long], [], 10200, [])?.block,
+  ).toBe(true);
+  expect(
+    decideConnection(config, '198.51.100.1', [], [long], 10200, []),
+  ).toBeNull();
+  // In the Security preset and up.
+  for (const id of ['security', 'privacy', 'strict']) {
+    expect(PRESETS.find(p => p.id === id)!.categories).toContain('long-name');
+  }
+});

@@ -4,6 +4,7 @@ import {
   IP_LOGGERS,
   IP_LOOKUP,
   LOCATION_BROKERS,
+  NOISY_INFRASTRUCTURE,
   PASTE_AND_FILE_DROPS,
   RISKY_TLDS,
   STALKERWARE,
@@ -21,6 +22,9 @@ export type CategoryEntry = {
   /** Who runs it, added to the reason. */
   name?: string;
   except?: string[];
+  /** Matches unusually long names instead of `pattern` (see NativeRule). */
+  longName?: boolean;
+  exceptDomains?: string[];
 };
 
 export type Category = {
@@ -76,6 +80,13 @@ export const CATEGORIES: Category[] = [
     description: 'ngrok and similar services, favoured by remote-access malware.',
     severity: 'high',
     entries: () => fromTable(TUNNEL_SERVICES),
+  },
+  {
+    id: 'long-name',
+    title: 'Unusually long names',
+    description: 'Names long enough to hide data inside the DNS request itself (DNS tunnelling), a way malware sneaks data out.',
+    severity: 'medium',
+    entries: () => [{ pattern: '', longName: true, exceptDomains: Object.keys(NOISY_INFRASTRUCTURE) }],
   },
   {
     id: 'dynamic-dns',
@@ -152,14 +163,14 @@ export const PRESETS: {
     id: 'security',
     title: 'Security',
     description: 'Stalkerware, data brokers and malware infrastructure.',
-    categories: ['stalkerware', 'location-broker', 'ip-logger', 'tor', 'tunnel', 'telegram-bot'],
+    categories: ['stalkerware', 'location-broker', 'ip-logger', 'tor', 'tunnel', 'telegram-bot', 'long-name'],
     uncloak: false,
   },
   {
     id: 'privacy',
     title: 'Privacy',
     description: 'Security, plus trackers, ads and disguised trackers.',
-    categories: ['stalkerware', 'location-broker', 'ip-logger', 'tor', 'tunnel', 'telegram-bot', 'tracker', 'ip-lookup'],
+    categories: ['stalkerware', 'location-broker', 'ip-logger', 'tor', 'tunnel', 'telegram-bot', 'long-name', 'tracker', 'ip-lookup'],
     uncloak: true,
   },
   {

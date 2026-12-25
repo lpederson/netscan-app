@@ -46,8 +46,14 @@ export function compileConfig(
         allow: false,
         uid: null,
         except: entry.except ?? [],
-        priority: PRIORITY.category + specificity(entry.pattern, true),
+        // A long-name rule is about no domain in particular: least specific.
+        priority:
+          PRIORITY.category +
+          (entry.longName ? 0 : specificity(entry.pattern, true)),
         reason: category!.title + (entry.name ? ` · ${entry.name}` : ''),
+        ...(entry.longName
+          ? { longName: true, exceptDomains: entry.exceptDomains ?? [] }
+          : {}),
       });
     }
   }

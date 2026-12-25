@@ -1,6 +1,6 @@
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 
-import { CATEGORIES, SUGGESTED_LISTS } from '../blocking/categories';
+import { CATEGORIES, PRESETS, SUGGESTED_LISTS } from '../blocking/categories';
 import { parsePattern } from '../blocking/patterns';
 import type {
   Blocklist,
@@ -15,7 +15,7 @@ const KEY = 'blockSettings';
 /** Blocking on, but with nothing chosen to block. */
 export function defaultBlockSettings(): BlockSettings {
   return {
-    version: 1,
+    version: 2,
     enabled: true,
     pausedUntil: 0,
     response: 'nxdomain',
@@ -82,6 +82,28 @@ function readList(value: unknown): Blocklist | null {
   };
 }
 
+/** Categories added to presets after a release, with what they joined. */
+const ADDED_TO_PRESETS: CategoryId[] = ['long-name'];
+
+/**
+ * Settings saved (version 1) with a preset from before a category joined it
+ * get the new category too, so they still match the preset. Only once: a
+ * version 2 save keeps the user's own choice.
+ */
+function upgradePreset(categories: CategoryId[]): CategoryId[] {
+  const key = (ids: CategoryId[]) => [...ids].sort().join(',');
+  for (const preset of PRESETS) {
+    const added = ADDED_TO_PRESETS.filter(
+      id => preset.categories.includes(id) && !categories.includes(id),
+    );
+    const before = preset.categories.filter(id => !added.includes(id));
+    if (added.length > 0 && key(before) === key(categories)) {
+      return [...categories, ...added];
+    }
+  }
+  return categories;
+}
+
 /** Settings from untrusted JSON (storage or an import), with defaults. */
 export function readBlockSettings(value: unknown): BlockSettings {
   const base = defaultBlockSettings();
@@ -98,15 +120,17 @@ export function readBlockSettings(value: unknown): BlockSettings {
     }
   }
   return {
-    version: 1,
+    version: 2,
     enabled: value.enabled !== false,
     pausedUntil: typeof value.pausedUntil === 'number' ? value.pausedUntil : 0,
     response: value.response === 'null' ? 'null' : 'nxdomain',
     uncloak: value.uncloak === true,
     categories: Array.isArray(value.categories)
-      ? (value.categories.filter(
-          c => typeof c === 'string' && CATEGORY_IDS.has(c),
-        ) as CategoryId[])
+      ? (value.version === 2 ? (ids: CategoryId[]) => ids : upgradePreset)(
+          value.categories.filter(
+            c => typeof c === 'string' && CATEGORY_IDS.has(c),
+          ) as CategoryId[],
+        )
       : [],
     rules: Array.isArray(value.rules)
       ? value.rules.map(readRule).filter((r): r is UserRule => !!r)

@@ -85,6 +85,7 @@ object BlockStore {
     for (i in 0 until array.length()) {
       val r = array.getJSONObject(i)
       val except = r.optJSONArray("except") ?: JSONArray()
+      val exceptDomains = r.optJSONArray("exceptDomains") ?: JSONArray()
       rules +=
         BlockPolicy.Rule(
           pattern = r.getString("pattern").lowercase(),
@@ -94,6 +95,8 @@ object BlockStore {
           exceptPackages = (0 until except.length()).map { except.getString(it) },
           priority = r.getInt("priority"),
           reason = r.optString("reason", "Blocked"),
+          longName = r.optBoolean("longName", false),
+          exceptDomains = (0 until exceptDomains.length()).map { exceptDomains.getString(it).lowercase() },
         )
     }
     return BlockPolicy(

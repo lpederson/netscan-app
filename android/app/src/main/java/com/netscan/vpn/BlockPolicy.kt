@@ -36,6 +36,10 @@ class BlockPolicy(
     val priority: Int,
     /** Shown to the user: why the lookup was blocked or allowed. */
     val reason: String,
+    /** Matches unusually long names ([isLongName]) instead of [pattern]. */
+    val longName: Boolean = false,
+    /** A long-name rule never matches these domains or their subdomains. */
+    val exceptDomains: List<String> = emptyList(),
   ) {
     /** Set when [pattern] is an address or network ("1.2.3.4", "2001:db8::/32"). */
     val network: Cidr? = Cidr.parse(pattern)
@@ -127,11 +131,20 @@ class BlockPolicy(
 
   /** A domain rule for [name] (an address rule never matches a name). */
   private fun nameMatches(rule: Rule, name: String): Boolean =
-    rule.network == null &&
+    if (rule.longName) {
+      isLongName(name) && rule.exceptDomains.none { name == it || name.endsWith(".$it") }
+    } else rule.network == null &&
       rule.pattern != "*" &&
       (name == rule.pattern || (rule.subdomains && name.endsWith("." + rule.pattern)))
 
   companion object {
     const val LIST_PRIORITY = 900
+    /** As in src/analysis/rules.ts: a label or a name this long can carry hidden data. */
+    const val LONG_LABEL = 50
+    const val LONG_NAME = 140
+
+    /** Whether [name] is long enough to smuggle data in (DNS tunnelling). */
+    fun isLongName(name: String): Boolean =
+      name.length >= LONG_NAME || name.split('.').any { it.length >= LONG_LABEL }
   }
 }

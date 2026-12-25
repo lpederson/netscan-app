@@ -116,6 +116,19 @@
         "except": [],
         "priority": 2033,
         "reason": "Your rule: block 2001:db8::/32"
+      },
+      {
+        "pattern": "",
+        "subdomains": true,
+        "allow": false,
+        "uid": null,
+        "except": [],
+        "priority": 1000,
+        "reason": "Unusually long names",
+        "longName": true,
+        "exceptDomains": [
+          "amazonaws.com"
+        ]
       }
     ]
   },
@@ -233,6 +246,54 @@
         "block": true,
         "reason": "Risky domain endings · .top"
       }
+    },
+    {
+      "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tunnel.example.com",
+      "uid": 10200,
+      "packages": [],
+      "expect": {
+        "block": true,
+        "reason": "Unusually long names"
+      }
+    },
+    {
+      "domain": "abcdefghij.abcdefghij.abcdefghij.abcdefghij.abcdefghij.abcdefghij.abcdefghij.abcdefghij.abcdefghij.abcdefghij.abcdefghij.abcdefghij.abcdefghij.example.com",
+      "uid": 10200,
+      "packages": [],
+      "expect": {
+        "block": true,
+        "reason": "Unusually long names"
+      }
+    },
+    {
+      "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com",
+      "uid": 10200,
+      "packages": [],
+      "expect": null
+    },
+    {
+      "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.s3.amazonaws.com",
+      "uid": 10200,
+      "packages": [],
+      "expect": null
+    },
+    {
+      "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.org",
+      "uid": 10200,
+      "packages": [],
+      "expect": {
+        "block": false,
+        "reason": "Trusted site"
+      }
+    },
+    {
+      "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.safe.doubleclick.net",
+      "uid": 10200,
+      "packages": [],
+      "expect": {
+        "block": false,
+        "reason": "Your rule: allow safe.doubleclick.net"
+      }
     }
   ],
   "connections": [
@@ -345,6 +406,29 @@
       "ip": "198.51.100.1",
       "sure": [],
       "hints": [],
+      "uid": 10200,
+      "packages": [],
+      "expect": null
+    },
+    {
+      "ip": "198.51.100.77",
+      "sure": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tunnel.example.com"
+      ],
+      "hints": [],
+      "uid": 10200,
+      "packages": [],
+      "expect": {
+        "block": true,
+        "reason": "Unusually long names"
+      }
+    },
+    {
+      "ip": "198.51.100.77",
+      "sure": [],
+      "hints": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tunnel.example.com"
+      ],
       "uid": 10200,
       "packages": [],
       "expect": null

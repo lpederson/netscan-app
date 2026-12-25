@@ -111,3 +111,26 @@ it('refuses text that is not exported settings', () => {
     /isn’t NetScan/,
   );
 });
+
+it('adds Unusually long names to settings saved with a preset, once', () => {
+  const security = [
+    'stalkerware',
+    'location-broker',
+    'ip-logger',
+    'tor',
+    'tunnel',
+    'telegram-bot',
+  ];
+  // Saved by an older version with the Security preset.
+  const upgraded = readBlockSettings({ version: 1, categories: security });
+  expect(upgraded.categories).toContain('long-name');
+  expect(upgraded.version).toBe(2);
+  // A custom choice is left alone.
+  expect(
+    readBlockSettings({ version: 1, categories: ['tracker'] }).categories,
+  ).toEqual(['tracker']);
+  // Turned off after the upgrade: stays off.
+  expect(
+    readBlockSettings({ version: 2, categories: security }).categories,
+  ).not.toContain('long-name');
+});
